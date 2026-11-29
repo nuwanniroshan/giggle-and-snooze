@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@source "../app";
+@source "../components";
+@source "../lib";
 
 @theme inline {
   --color-background: var(--background);
@@ -130,5 +133,14 @@
 
   .auth-input {
     @apply h-14 w-full rounded-2xl border border-[#173f47]/15 bg-[#fbfcf8] px-4 text-base font-semibold text-[#173f47] outline-none transition placeholder:text-[#9aa7a9] focus:border-[#ef6d4f] focus:ring-4 focus:ring-[#ef6d4f]/10;
+  }
+}
+
+@keyframes sliderProgress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
   }
 }

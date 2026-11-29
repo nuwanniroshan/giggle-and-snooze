@@ -1,22 +1,19 @@
-import { FeaturedBooksSection } from "@/components/home/featured-books-section";
-import { HeroSection } from "@/components/home/hero-section";
+import { HomeCatalogShell } from "@/components/home/home-catalog-shell";
 import { HowItWorksSection } from "@/components/home/how-it-works-section";
 import { MembershipSection } from "@/components/home/membership-section";
-import { TrustStrip } from "@/components/home/trust-strip";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
-import { getPublishedBooks } from "@/lib/books";
+import { getBooksCatalog } from "@/lib/server/books-repository";
+
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const books = await getPublishedBooks();
-  const featured = books[0];
+  const { books, source } = await getBooksCatalog();
 
   return (
     <main className="overflow-hidden bg-[#fffdf8]">
       <SiteHeader />
-      <HeroSection featured={featured} />
-      <TrustStrip />
-      <FeaturedBooksSection books={books} />
+      <HomeCatalogShell initialBooks={books} initialSource={source} />
       <HowItWorksSection />
       <MembershipSection />
       <SiteFooter />

@@ -15,7 +15,7 @@ const STEPS: Step[] = [
   {
     number: "02",
     title: "Pick how to enjoy it",
-    copy: "Open a beautiful PDF or ePUB, or listen along on video.",
+    copy: "Read every illustrated page right in your browser, or watch along on video.",
   },
   {
     number: "03",

@@ -3,6 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { YouTubeIcon } from "@/components/ui/icons";
+import { YOUTUBE_CHANNEL_HANDLE, YOUTUBE_CHANNEL_URL } from "@/lib/books";
 import { useDemoReader } from "@/lib/demo-session";
 
 export function SiteFooter() {
@@ -23,10 +25,19 @@ export function SiteFooter() {
         <p className="text-sm font-semibold text-[#708387]">
           Small stories. Big imaginations. Better bedtimes.
         </p>
-        <div className="flex gap-6 text-sm font-black text-[#173f47]">
+        <div className="flex flex-wrap items-center justify-center gap-6 text-sm font-black text-[#173f47]">
           <Link href="/books" className="transition hover:text-[#ef6d4f]">
             Books
           </Link>
+          <a
+            href={YOUTUBE_CHANNEL_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 transition hover:text-[#ef6d4f]"
+          >
+            <YouTubeIcon className="size-4 text-[#ef6d4f]" />{" "}
+            {YOUTUBE_CHANNEL_HANDLE}
+          </a>
           <Link
             href={hydrated && reader ? "/account" : "/login"}
             className="transition hover:text-[#ef6d4f]"

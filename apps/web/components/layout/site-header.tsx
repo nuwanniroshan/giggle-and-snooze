@@ -5,7 +5,13 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
-import { CloseIcon, MenuIcon, SearchIcon } from "@/components/ui/icons";
+import {
+  CloseIcon,
+  MenuIcon,
+  SearchIcon,
+  YouTubeIcon,
+} from "@/components/ui/icons";
+import { YOUTUBE_CHANNEL_URL } from "@/lib/books";
 import { useDemoReader } from "@/lib/demo-session";
 
 const NAV_ITEMS = [
@@ -20,7 +26,7 @@ export function SiteHeader() {
 
   return (
     <header className="relative z-30 border-b border-[#143f47]/10 bg-[#fffdf8]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-[86px] max-w-[1440px] items-center gap-4 px-5 sm:gap-7 sm:px-8 lg:px-12">
+      <div className="mx-auto flex h-[86px] max-w-[1440px] items-center gap-4 px-5 sm:gap-6 sm:px-8 lg:px-12">
         <Link
           href="/"
           className="shrink-0"
@@ -45,6 +51,14 @@ export function SiteHeader() {
               {item.label}
             </Link>
           ))}
+          <a
+            href={YOUTUBE_CHANNEL_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="nav-link inline-flex items-center gap-1.5"
+          >
+            <YouTubeIcon className="size-4 text-[#ef6d4f]" /> YouTube
+          </a>
         </nav>
 
         <Link
@@ -104,6 +118,15 @@ export function SiteHeader() {
                 {item.label}
               </Link>
             ))}
+            <a
+              href={YOUTUBE_CHANNEL_URL}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setMobileMenuOpen(false)}
+              className="inline-flex items-center gap-2 rounded-2xl px-3 py-2.5 transition hover:bg-[#eef8f6]"
+            >
+              <YouTubeIcon className="size-4 text-[#ef6d4f]" /> YouTube Channel
+            </a>
             <div className="pt-2 sm:hidden">
               <ButtonLink
                 href={hydrated && reader ? "/account" : "/login"}

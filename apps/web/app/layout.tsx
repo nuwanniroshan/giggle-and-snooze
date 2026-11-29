@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     template: "%s | Giggle & Snooze",
   },
   description:
-    "A playful children's bookstore where kids can discover, preview, and read storybooks in PDF or ePUB, with free and paid membership options and linked story videos.",
+    "A playful children's story library where kids can discover and read illustrated storybooks and watch gentle read-aloud videos.",
   icons: {
     icon: "/favicon.svg",
   },
@@ -55,6 +55,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${nunito.variable} ${schoolbell.variable} ${geistMono.variable}`}
     >
       <body className="min-h-screen bg-[#fffdf8] font-sans text-[#173f47] antialiased">
