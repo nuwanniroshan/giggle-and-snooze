@@ -4,27 +4,31 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-A pipeline for turning an illustrated children's book (pilot: *The Snail Mail Express: A Whisperwood Hollow Story*) into publishable outputs. Two parts:
+A polyglot monorepo (`ADR-029-monorepo-layout`) for turning illustrated children's books into publishable outputs and serving them online:
 
-1. **Book production (exists):** Python scripts in `scripts/` that render print/digital editions from `books/<slug>/book.json` + `books/<slug>/illustrations/`.
-2. **Storytime video factory (in progress, see `PRD.md`):** a `video_pipeline/` package that turns the same book into a 16:9 1080p YouTube read-aloud video. Stages 1–3 (episode script, voices, render) and a local web studio that runs them exist. Specs live in `docs/specs/`.
+1. **`apps/studio/` (Python Studio & pipeline):**
+   - **Book production:** `apps/studio/scripts/` renders print/digital editions from `<books_dir>/<slug>/book.json` + `illustrations/`.
+   - **Storytime video factory (`apps/studio/video_pipeline/`):** turns each book into a 16:9 1080p YouTube read-aloud video, plus the local web Studio (`video_pipeline.studio`, including `/settings` for configuring the external library).
+2. **`apps/web/` (Next.js web app):** public web app at giggleandsnooze.com (`pnpm web`).
+3. **External Books Library (outside Git):** `books/`, `drafts/`, and `build/studio/` live outside the repo. Configured via `--books-dir` CLI flag > `KIDDO_BOOKS_DIR` (env / `.env`) > `~/.config/kiddo/settings.json` (editable in Studio `/settings`) > sibling `<repo>-library/books`.
 
 Git repository; feature work happens on `feat/NNN-*` branches.
 
 ## Commands
 
-Python 3.12 venv managed by `uv` at `.venv` (has Pillow, reportlab, pymupdf, numpy, onnxruntime, PyYAML). `pyproject.toml` declares deps, pytest and Ruff for `video_pipeline/`.
+Python 3.12 venv managed by `uv` in `apps/studio/` (`apps/studio/pyproject.toml`). Run from the repo root with `uv --directory apps/studio ...` (or `cd apps/studio` first):
 
 ```bash
-# Regenerate the composited illustrations (pages 3, 6, 7, 10, 11, 14, 15, 19 + map_whisperwood.png)
-.venv/bin/python scripts/compose_missing_illustrations.py --book the-snail-mail-express
+# Start Studio (or: pnpm studio / ./start.sh / start.bat)
+uv --directory apps/studio run python -m video_pipeline.studio [--port 8765] [--books-dir PATH]
 
-# Build all book deliverables into books/<slug>/build/
-.venv/bin/python scripts/build_book.py --book the-snail-mail-express
+# Regenerate composited illustrations & build all book deliverables into <books_dir>/<slug>/build/
+uv --directory apps/studio run python scripts/compose_missing_illustrations.py --book <slug>
+uv --directory apps/studio run python scripts/build_book.py --book <slug>
 
-# Video pipeline (stage 1: episode script)
-uv sync --inexact                      # install deps (keeps extra venv packages)
-uv run pytest                          # unit tests (skips the real-provider test)
+# Tests (or: pnpm studio:test)
+uv --directory apps/studio sync --inexact
+uv --directory apps/studio run pytest
 uv run pytest -m codex                 # real ChatGPT run via Codex (uses ChatGPT plan quota)
 uv run python -m video_pipeline.generate_script --book <slug> [--provider codex|gemini-api] [--seed N] [--force]
 uv run python -m video_pipeline.mcp_server --book <slug>   # the episode tools, to add to the ChatGPT/Codex app as an MCP server
@@ -66,6 +70,12 @@ uv run python -m video_pipeline.youtube text --book <slug> [--force]   # Codex w
 uv run python -m video_pipeline.youtube upload --book <slug> [--yes]   # Private, made for kids; records uploads.json
 uv run python -m video_pipeline.youtube check --book <slug>             # is the last upload still on YouTube
 uv run pytest -m youtube                                                # opt-in real upload to the connected channel
+
+# Facebook Page teaser publish (spec 031)
+uv run python -m video_pipeline.facebook status|connect|disconnect  # the project's one Facebook Page (Meta OAuth + Page picker)
+uv run python -m video_pipeline.facebook text --book <slug> [--force]   # Codex writes books/<slug>/facebook/text.json (message, hashtags, pages)
+uv run python -m video_pipeline.facebook publish --book <slug> [--yes]  # renders square cover + story pages, publishes live with YouTube redirect
+uv run python -m video_pipeline.facebook check --book <slug>            # is the last post still on Facebook
 ```
 
 `build_book.py` outputs (all in `books/<slug>/build/`; N = story pages, P = KDP interior pages): front/back cover PNGs (300 DPI), KDP wrap cover PDF/PNG (spine width from P), `<Title>_<N>Page_Digital_Edition.pdf` (8.5"×8.5"), complete reader PDF (front cover, belongs-to, title page, N pages, activity, Goodnight, back cover), `<Title>_KDP_<P>Page_Print_Interior.pdf` (with bleed; front matter, N pages, activity, Goodnight, then "My drawing" pads up to P = max(24, front + N + 2) rounded up to even; map page only when the book has `illustrations/map_*.png`), fixed-layout EPUB 3 (same pages as the reader PDF, fonts embedded), and the `index.html` web reader with `build/reader/` (references `../illustrations/` and `audio/tracks/` by relative path, so open it from `build/`; "Read to me" only when tracks exist). Edition PDFs with other page counts are removed on rebuild. Book-specific front/back matter (map legend, activity page, questions, genre, drawing caption, bookplate line) comes from the book's optional `print_extras` object (the pilot's lives there), over the generic templates in `config/book_extras.json` (spec 020).
@@ -74,13 +84,12 @@ uv run pytest -m youtube                                                # opt-in
 
 ## Monorepo (spec 029)
 
-Polyglot monorepo; the Python studio and `books/` stay at the root (ADR-029-monorepo-layout). Node 20.9+ works for the store (Tailwind's `magic-string` is pinned to 0.30 in `pnpm-workspace.yaml` so Turbopack does not need `require(esm)`); `.nvmrc` = 24 is preferred. Run `pnpm install` again after pulling.
+Symmetric `apps/*` monorepo (`ADR-029-monorepo-layout`): `apps/studio` (Python studio & pipeline), `apps/web` (Next.js web app), `packages/*`, and `supabase/`. Books live outside the repo (configured via `--books-dir`, `KIDDO_BOOKS_DIR`, or Studio `/settings`). Node 20.9+ works for the web app (Tailwind's `magic-string` is pinned to 0.30 in `pnpm-workspace.yaml` so Turbopack does not need `require(esm)`); `.nvmrc` = 24 is preferred. Run `pnpm install` again after pulling.
 
-- `apps/web`: public store at giggleandsnooze.com (Next.js 16, UI base copied from `vercel/shop`, MIT notice in `LICENSE.vercel-shop`; Shopify code removed). Supabase auth/catalog/entitlements + Stripe checkout and membership. Copy `.env.example` to `apps/web/.env.local`. Run: `pnpm install && pnpm web`.
-- `apps/reader`: git submodule of Readest (AGPL-3.0, pinned), the eReader for read.giggleandsnooze.com. Own pnpm workspace, excluded from ours: run `pnpm install` inside `apps/reader` once, then `pnpm reader` (needs the reader's `.env.web`). Publish the fork's source before launch (ADR-029-reader-readest-agpl).
+- `apps/web`: public web app at giggleandsnooze.com (Next.js 16 + Tailwind CSS + Supabase). Copy `.env.example` to `apps/web/.env.local`. Run: `pnpm install && pnpm web`.
 - `supabase/`: migrations (catalog, entitlements, memberships, private `epubs` bucket, RLS) and `tests/access.sql`.
 - `uv run python -m video_pipeline.publish_store --book <slug> [--access free|members|paid] [--price-cents N] [--publish]`: uploads the built EPUB and cover and upserts the catalog row (draft unless `--publish`). Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
-- Deploy (Supabase, Stripe, Vercel, DNS, AGPL link, launch checklist, owner-only actions): `docs/deploy.md`. Reader changes live as patches in `apps/reader-patches/` until the public Readest fork exists.
+- Deploy: `docs/deploy.md`.
 - Local stack (no cloud): Docker running, then `pnpm db:start` (Supabase CLI is a root devDependency; Postgres :54322, API :54321, Studio :54323, Mailpit :54324 for magic-link emails). Migrations and `seed.sql` apply on start; `pnpm db:reset` rebuilds. Put the keys from `pnpm exec supabase status -o env` into `apps/web/.env.local`.
 - Stories and status: `docs/specs/029-storefront-monorepo/prd.md`.
 

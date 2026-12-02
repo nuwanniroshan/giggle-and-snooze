@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set nav = 'books' %}
+{% block title %}Books{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Books</h1>
+    <p class="lede">{{ books|length }} book{{ '' if books|length == 1 else 's' }}. Open a book to manage its pictures, script, voices, animation and video.</p>
+  </div>
+</header>
+<ul class="shelf">
+  {% for book in books %}
+  {% set cover = cover_url(book) %}
+  <li class="book-card">
+    <a class="cover" href="/books/{{ book.slug }}" tabindex="-1" aria-hidden="true">
+      {% if cover %}<img src="{{ cover }}" alt=""{% if loop.index > 6 %} loading="lazy"{% endif %} width="640" height="360">{% else %}<span class="cover-blank">{{ book.title }}</span>{% endif %}
+    </a>
+    <div class="body">
+      <h2><a href="/books/{{ book.slug }}">{{ book.title }}</a></h2>
+      {% if book.error %}<p class="error">{{ book.error }}</p>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+  <li>
+    <a class="add-card" href="/books/new">
+      <span class="plus" aria-hidden="true">+</span>
+      <strong>Add a book</strong>
+      <span class="small">{% if books %}Start from a story idea{% else %}No books yet. Start from a story idea{% endif %}</span>
+    </a>
+  </li>
+</ul>
+{% endblock %}

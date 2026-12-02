@@ -1,0 +1,32 @@
+{
+  "series": "Giggle & Snooze",
+  "youtube_line_prefix": "Watch the full read-aloud on YouTube: ",
+  "site_link": "http://giggleandsnooze.com/",
+  "site_line": "More stories: http://giggleandsnooze.com/",
+  "graph_version": "v21.0",
+  "scopes": [
+    "pages_show_list",
+    "pages_read_engagement",
+    "pages_manage_posts"
+  ],
+  "default_story_pages": 3,
+  "min_pictures": 2,
+  "max_pictures": 6,
+  "picture_px": 1200,
+  "picture_max_bytes": 4000000,
+  "message_max_chars": 2000,
+  "hashtags_max": 10,
+  "consent_timeout_s": 300,
+  "max_retries": 3,
+  "codex": {"attempts": 3, "time_limit_s": 300},
+  "cta_terms": [
+    "buy",
+    "purchase",
+    "order now",
+    "shop now",
+    "dm us",
+    "send a message",
+    "comment below",
+    "leave a comment"
+  ]
+}

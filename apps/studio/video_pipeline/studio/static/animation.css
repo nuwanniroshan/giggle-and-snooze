@@ -1,0 +1,21 @@
+/* Animation page: the picture with an SVG of boxes and points laid over it (spec 009/014). */
+figure.anim { position: relative; margin: 0; }
+figure.anim img { width: 100%; border-radius: var(--r-md); }
+figure.anim svg { position: absolute; top: 0; left: 0; width: 100%; height: auto; pointer-events: none; }
+figure.anim figcaption { margin-top: var(--s-3); font-size: var(--text-sm); color: var(--muted); }
+figure.anim rect { fill: none; stroke-width: calc(var(--u) * 0.4); }
+figure.anim rect.subject { stroke: var(--paint-light); }
+figure.anim rect.effect { stroke: var(--paint-light); stroke-dasharray: calc(var(--u) * 1.5) var(--u); }
+figure.anim rect.detail { stroke: var(--accent); stroke-dasharray: calc(var(--u) * 0.45) calc(var(--u) * 0.55); }
+figure.anim line.grounded { stroke-width: calc(var(--u) * 0.35); stroke-dasharray: calc(var(--u) * 0.9) calc(var(--u) * 0.6); }
+figure.anim text { fill: var(--paint-light); stroke: var(--paint-dark); stroke-width: calc(var(--u) * 0.3); paint-order: stroke; font-family: var(--font-body); font-weight: 700; }
+figure.anim circle { stroke: var(--paint-dark); stroke-width: calc(var(--u) * 0.3); }
+figure.anim circle.inc { fill: var(--paint-light); }
+figure.anim circle.exc { fill: none; stroke: var(--paint-light); stroke-width: calc(var(--u) * 0.5); }
+img.cut { width: 100%; margin: var(--s-2) 0 var(--s-5); border-radius: var(--r-md); background: var(--well); box-shadow: 0 0 0 1px var(--line); }
+.cut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-4); margin-top: var(--s-3); }
+.cut-card { margin: 0; padding: var(--s-3); border-radius: var(--r-md); background: var(--well); box-shadow: 0 0 0 1px var(--line); }
+.cut-card img { width: 100%; height: auto; display: block; border-radius: var(--r-sm); }
+.cut-card figcaption { margin-top: var(--s-2); font-size: var(--text-sm); color: var(--muted); }
+td strong { color: var(--text); }
+.before-after { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); margin-block: var(--s-4); }

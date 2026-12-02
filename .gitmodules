@@ -1,3 +1,0 @@
-[submodule "apps/reader"]
-	path = apps/reader
-	url = https://github.com/readest/readest.git

@@ -88,3 +88,48 @@ If S1 fails 1–4, try **S3 (mlx-sam)**, then **S2 (official sam2)**, recording 
 - The masks are only as good as the plan's boxes. Box accuracy from the image model is a known risk, so the plan stays hand-editable and the studio shows the boxes and masks for checking.
 - Layers and the filled background are cached by picture hash, cut-field hash (layer names, boxes, points) and model ids, so spec 010's animator only reads files and doesn't depend on these runtimes.
 - If superseded, only the cut step changes. The plan format and the layer outputs stay the same.
+
+## Quality follow-up — 2026-12-02
+
+Real-image checks on `the-dragon-of-the-lost-city` found that dense point prompts
+could remove parts of Drako's shirt and shoulder. Aggressive morphological closing
+and filling every interior hole concealed some omissions while also risking real
+gaps between limbs. Model confidence alone did not identify the better cut.
+
+The cutter now gives small subjects a contextual crop, compares point-guided and
+box-only decoder proposals against the original include/exclude points, and keeps
+natural mask openings by default. Both proposals reuse the same image embedding.
+Final masks that violate guide points are rejected before existing output files are
+replaced. This is a guide-consistency check, not proof of perfect segmentation.
+The processing version and postprocessing settings invalidate older cached cuts.
+
+LaMa mask downsampling now preserves any covered pixel rather than dropping thin
+features at a 50% threshold. The output still changes only the removal region.
+Small subjects require individual encoder passes, so multi-layer pages can take
+longer than the former single full-image pass.
+
+Run the repeatable real-model QA from `apps/studio` (PowerShell):
+
+```powershell
+$env:PYTHONPATH='.'
+.venv/Scripts/python.exe scripts/check_layer_cuts.py --book C:/Disk/Projects/giggle-and-snooze-library/books/the-dragon-of-the-lost-city --output C:/Disk/Projects/giggle-and-snooze/tmp/cut-qa/recheck --pages 1 3
+```
+
+The harness writes isolated layer PNGs, backgrounds, checkerboard previews,
+recompositions, focused comparisons, timing, and guide-consistency metrics. It does
+not change the source book or its production layers. `--inspect-only` rebuilds
+previews and metrics from an existing QA output without loading the models.
+
+Observed on Windows CPU with the pinned SAM 2.1 / LaMa models:
+
+| Sample | Cut + fill (models already loaded) | Guide points | Pixels changed outside removal mask |
+| --- | --- | --- | --- |
+| Page 1, left bridge banner | 17.69 s | 6/6 include, 5/5 exclude | 0 |
+| Page 3, Drako | 23.24 s | 17/17 include, 6/6 exclude | 0 |
+
+Visual review confirmed the recovered clothing and backpack, separated legs, and
+removal of the banner without carrying its post into the layer. These metrics are
+not ground-truth boundary accuracy. LaMa's large background reconstruction behind
+Drako remains visibly soft and cannot recover the actual hidden architecture.
+Core ML uses the same crop/proposal logic but was not run on this Windows machine.
+Validation: 131 targeted cut, cleanup, and camera-ground tests passed; Ruff passed.

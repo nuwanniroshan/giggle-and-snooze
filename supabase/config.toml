@@ -10,7 +10,7 @@ major_version = 15
 
 [auth]
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["https://giggleandsnooze.com", "https://read.giggleandsnooze.com"]
+additional_redirect_urls = ["https://giggleandsnooze.com"]
 
 # Google sign-in. Disabled by default: set enabled = true and export
 # GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET (Google Cloud OAuth web client) before `supabase start`.

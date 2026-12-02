@@ -1,29 +1,38 @@
-# ADR-029-monorepo-layout: Monorepo layout
+# ADR-029-monorepo-layout: Monorepo layout & external books library
 
-**Status:** Proposed (default chosen without review; confirm or override)
-**Date:** 2026-11-15
+**Status:** Accepted (Updated 2026-11-27)
+**Date:** 2026-11-27
 **Feature:** 029-storefront-monorepo
 
 ## Context
 
-The repo is a Python pipeline (`video_pipeline/`, `scripts/`, `tests/`, `books/` at 7.7 GB, `config/`, `assets/`) whose path root is derived in `video_pipeline/library.py`, with 28 specs, CLAUDE.md and rules that name those paths. The studio must keep running locally. We now add a public Next.js store, a web reader and a Supabase backend. Moving the Python tree into `apps/studio/` would touch every doc, test fixture, launch config and the user's 46 uncommitted files for no runtime gain.
+The repository combines three applications and a database stack:
+- The Python Studio and book/video production pipeline (`video_pipeline/`, `scripts/`, `config/`, `assets/`, `tests/`)
+- The Next.js public storefront (`apps/web/`)
+- The Readest eReader fork (`apps/reader/`)
+- Shared packages (`packages/`) and Supabase migrations (`supabase/`)
 
-## Options Considered
-
-### Option A: Keep the Python tree at the root; add `apps/*`, `packages/*`, `supabase/` beside it
-
-**Pros:** Zero change to the studio, tests, paths or git history of books; the JS workspace is additive; easy to move later.
-**Cons:** Root mixes Python and JS files; "monorepo" is polyglot by convention, not by folder.
-
-### Option B: Move everything Python into `apps/studio/`
-
-**Pros:** Symmetric layout, each app self-contained.
-**Cons:** Rewrites root derivation, 28 specs, CLAUDE.md, `.claude/rules`, launch config and 7.7 GB of tracked/ignored book paths; high risk, merges badly with in-flight branches.
+Additionally, book source assets, illustrations, drafts, and video/audio builds grow to many gigabytes and represent user content rather than application source code.
 
 ## Decision
 
-**We chose Option A.** pnpm workspace (`pnpm-workspace.yaml`) with `apps/web` (Next.js store), `apps/reader` (Readest fork, see ADR-029-reader-readest-agpl), `packages/*` (shared TypeScript, e.g. generated Supabase types), and `supabase/` (migrations, config). The studio stays `uv run python -m video_pipeline.studio` at the root; root `package.json` only carries convenience scripts (`studio`, `web`, `reader`).
+1. **Symmetric `apps/*` monorepo structure:**
+   - `apps/studio/`: Self-contained Python application (`pyproject.toml`, `uv.lock`, `video_pipeline/`, `scripts/`, `config/`, `assets/`, `tests/`).
+   - `apps/web/`: Next.js storefront (`@gns/web`).
+   - `apps/reader/`: Readest submodule eReader (`apps/reader-patches/` alongside it).
+   - `packages/*`: Shared JS/TS packages (e.g., `@gns/db`).
+   - `supabase/`: Database schema, migrations, seed, and RLS tests.
+
+2. **External, configurable books library (outside Git):**
+   - `books/`, `drafts/`, and studio runtime state (`build/studio/`) live outside the repository in an external library workspace (e.g., `../giggle-and-snooze-library/`).
+   - Location precedence:
+     1. `--books-dir <path>` CLI flag
+     2. `KIDDO_BOOKS_DIR` environment variable or `.env` / `.env.local`
+     3. `~/.config/kiddo/settings.json` (`books_dir`), editable directly in the Studio UI at `/settings`
+     4. Default sibling directory (`<repo>-library/books`)
 
 ## Consequences
 
-The studio and book scripts are untouched. A later move to `apps/studio/` stays possible as one mechanical change. Python and JS tooling coexist at the root, so `.gitignore` gains `node_modules/`, `.next/`, `.vercel/`.
+- Every application lives cleanly under `apps/*` with isolated dependencies (`apps/studio/.venv` managed by `uv`, JS workspace managed by `pnpm`).
+- The Git repository stays lightweight and purely code/configuration, with zero multi-gigabyte book media tracked in Git.
+- Unit tests inside `apps/studio/tests/` run completely standalone using `tests/fixtures/pilot_book.json` and temporary directories.

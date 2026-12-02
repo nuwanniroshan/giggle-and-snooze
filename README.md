@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="assets/brand/giggle_and_snooze_logo.png" alt="Giggle & Snooze" width="360">
+  <img src="apps/studio/assets/brand/giggle_and_snooze_logo.png" alt="Giggle & Snooze" width="360">
 </p>
 
 # Giggle & Snooze: Kiddo
 
-A pipeline that turns an illustrated children's book into publishable outputs:
+A monorepo that turns illustrated children's books into publishable outputs and serves them online:
 
-1. **Book production.** Print and digital editions (PDF, EPUB, web reader) built from `books/<slug>/book.json` and `books/<slug>/illustrations/`.
-2. **Storytime video factory.** A 16:9 1080p YouTube read-aloud video, made from the same book. Covers the episode script, voices, animation, render and YouTube upload. A local web studio runs the stages.
-3. **Storefront (monorepo).** A public store (`apps/web`), an eReader (`apps/reader`, a Readest fork), and Supabase (`supabase/`).
+1. **Studio & Video Pipeline (`apps/studio/`).** Python web studio, book edition builder (PDF, EPUB, KDP wrap, web reader), and 16:9 1080p YouTube storytime video pipeline (episode script, voices, layer animation, render, YouTube upload).
+2. **Web App & Supabase (`apps/web/`, `supabase/`).** Public Next.js web app and Supabase backend.
+3. **External Books Library (outside Git).** Books (`<books_dir>/<slug>/`), story drafts, and studio job logs live outside the repository and are configured via `--books-dir`, `KIDDO_BOOKS_DIR`, or `~/.config/kiddo/settings.json` (editable in the Studio **Settings** tab).
 
 Each book lives in its own folder, `books/<slug>/`. Every command below takes `--book <slug>`.
 
@@ -25,7 +25,7 @@ Design docs: [`PRD.md`](PRD.md), specs in `docs/specs/`, the deploy guide in [`d
 - [Studio (web UI)](#studio-web-ui)
 - [Book production](#book-production)
 - [Video pipeline](#video-pipeline)
-- [Storefront and reader](#storefront-and-reader)
+- [Web app](#web-app)
 - [YouTube upload](#youtube-upload)
 - [Tests](#tests)
 - [Repository layout](#repository-layout)
@@ -40,11 +40,11 @@ The video pipeline targets **Apple Silicon Macs** (developed on an M1 Pro with 1
 
 | Tool | Version | Needed for | Install (macOS, Homebrew) |
 |---|---|---|---|
-| Git | recent | clone, submodule | `xcode-select --install` |
+| Git | recent | clone | `xcode-select --install` |
 | Python | 3.12 (managed by uv) | everything Python | installed by `uv` (see below) |
 | uv | recent | Python env and commands | `brew install uv` |
 | FFmpeg | Homebrew build (no rubberband needed) | video render, pitch lift | `brew install ffmpeg` |
-| Node.js | >= 22.12 (`.nvmrc` = 24) | storefront, reader, Supabase CLI | `brew install node@24` or `nvm install` |
+| Node.js | >= 22.12 (`.nvmrc` = 24) | web app, Supabase CLI | `brew install node@24` or `nvm install` |
 | pnpm | version in `package.json` (`packageManager`) | JS workspace | `corepack enable` (uses the pinned version) |
 | Docker | running | local Supabase stack only | Docker Desktop |
 | ChatGPT app with Codex CLI | logged in with ChatGPT | default script, plan, camera, cover and YouTube text provider | install the ChatGPT app and sign in |
@@ -60,15 +60,12 @@ Nothing needs a paid API key for the default path. Codex uses the ChatGPT plan q
 
 Run these in a terminal, from the folder where the project should live.
 
-### 1. Clone with the reader submodule
+### 1. Clone the repository
 
 ```bash
 git clone <repo-url> kiddo
 cd kiddo
-git submodule update --init --recursive
 ```
-
-`apps/reader` is a git submodule (Readest, AGPL-3.0, pinned to a commit). Skip the second command only if you do not need the eReader.
 
 ### 2. Install system tools
 
@@ -116,9 +113,9 @@ Confirm Codex is reachable:
 /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex --version
 ```
 
-### 6. Storefront, Supabase and the reader (optional)
+### 6. Web app and Supabase (optional)
 
-Only needed for `apps/web`, `supabase/` or `apps/reader`.
+Only needed for `apps/web` or `supabase/`.
 
 ```bash
 pnpm install                       # root workspace (apps/web, supabase CLI)
@@ -130,19 +127,10 @@ pnpm exec supabase status -o env   # copy the keys into apps/web/.env.local
 
 Local Supabase ports: Postgres `54322`, API `54321`, Studio `54323`, Mailpit (magic-link emails) `54324`. Migrations and `supabase/seed.sql` apply on start. `pnpm db:reset` rebuilds the database.
 
-Run the store:
+Run the web app:
 
 ```bash
-pnpm web                           # http://localhost:3000
-```
-
-Run the reader:
-
-```bash
-cd apps/reader
-pnpm install                       # once, inside the submodule (its own workspace)
-cd ../..
-pnpm reader                        # needs the reader's .env.web
+pnpm web                           # http://localhost:7002
 ```
 
 ### 7. Check the studio
@@ -151,7 +139,7 @@ pnpm reader                        # needs the reader's .env.web
 ./start.sh                         # or: uv run python -m video_pipeline.studio
 ```
 
-Open http://127.0.0.1:8765. The studio binds to 127.0.0.1 only, so it is reachable from this Mac only.
+Open http://127.0.0.1:7001. The studio binds to 127.0.0.1 only, so it is reachable from this Mac only.
 
 ---
 
@@ -164,10 +152,10 @@ The repo contains the book source, scripts, configs, sounds and fonts. It does *
 | Book builds and story drafts | `books/<slug>/build/`, `build/`, `drafts/` | no (git-ignored) | optional | Rebuild with the commands below. Drafts are not in git; back up `drafts/` if you want to keep them. |
 | Model cache | `~/.cache/kiddo/models` (or `$KIDDO_MODELS_DIR`) | no | saves a multi-GB download | Run the two `download` commands. |
 | YouTube OAuth files | `~/.config/kiddo/youtube/` (or `$KIDDO_YOUTUBE_DIR`): `client_secret.json`, `token.json`, `channel.json` | no, secret | only for uploads | Run `uv run python -m video_pipeline.youtube connect` again. Re-download `client_secret.json` from Google Cloud if you no longer have it. |
-| Env files | `apps/web/.env.local`, `apps/reader/.env.web` | no, secret | only for storefront and reader | Recreate from `.env.example` and the Supabase keys. |
+| Env files | `apps/web/.env.local` | no, secret | only for web app | Recreate from `.env.example` and the Supabase keys. |
 | Your own Claude Code memory | `~/.claude/projects/...` | no | nice to have | Start fresh; the project's `CLAUDE.md` carries the rules. |
 | Shell variables | `~/.zshrc` (`GEMINI_API_KEY`, `KIDDO_*`, `SUPABASE_*`) | no, secret | as needed | Export them again. |
-| Supabase service-role key, Stripe keys | your dashboards | no, secret | production only | See [`docs/deploy.md`](docs/deploy.md). Never store them in the repo. |
+| Supabase service-role key | your dashboard | no, secret | production only | See [`docs/deploy.md`](docs/deploy.md). Never store it in the repo. |
 
 **Rebuild rather than keep:** `.venv/` (rebuild with `uv sync`), `node_modules/` (rebuild with `pnpm install`), `.DS_Store`, `.pytest_cache/`, `.ruff_cache/`. These are machine-specific.
 
@@ -206,7 +194,7 @@ Read the rest of this file for each stage.
 `video_pipeline/studio` is a local web app for the whole workflow: add a book from an idea, review and edit the episode script, approve voices, ground the camera, paint and cut illustrations, render, and upload.
 
 ```bash
-./start.sh                    # http://127.0.0.1:8765
+./start.sh                    # http://127.0.0.1:7001
 ./start.sh --port 9000        # another port
 ```
 
@@ -330,19 +318,16 @@ uv run python -m video_pipeline.sound_library check
 
 ---
 
-## Storefront and reader
+## Web app
 
-- **Store** (`apps/web`, Next.js): `pnpm web` (dev), `pnpm web:build` (build). Uses Supabase auth, catalog and entitlements, and Stripe checkout and membership. Needs `apps/web/.env.local`.
-- **Reader** (`apps/reader`, Readest submodule): `pnpm reader`. Changes live as patches in `apps/reader-patches/` until the public fork exists.
-- **Publish a book to the store:**
+- **Web** (`apps/web`, Next.js): `pnpm web` (dev), `pnpm web:build` (build). Uses Supabase and needs `apps/web/.env.local`.
+- **Publish a book to Supabase:**
 
   ```bash
   uv run python -m video_pipeline.publish_store --book <slug> --access free|members|paid [--price-cents N] [--publish]
   ```
 
   Uploads the built EPUB and cover, then upserts the catalog row. It is a draft unless `--publish`. Needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the environment (for local use, the local Supabase values).
-
-- **Production deploy:** see [`docs/deploy.md`](docs/deploy.md). It covers Supabase, Stripe, Vercel, DNS, the AGPL source link and the launch checklist. Some steps need an owner account and are not automated.
 
 ---
 
@@ -390,22 +375,24 @@ Run the tests for the files you changed while you work; run the full suite befor
 ## Repository layout
 
 ```
-books/<slug>/          book.json, illustrations/, references/, nooks/, episode/, animation/, camera/,
-                       youtube/, blueprint.json (committed); build/ (generated, git-ignored)
-video_pipeline/        Python package: stages, studio, MCP servers, publish_store, youtube
-scripts/               book production (build_book.py, compose_missing_illustrations.py)
-config/                shared settings (cast, voices, render, animation, camera, covers, youtube, publication)
-assets/                fonts, sound library, SFX, nook images, references, reader/publication CSS and JS
-tests/                 pytest suite
-apps/web/              public store (Next.js)
-apps/reader/           eReader submodule (Readest, AGPL-3.0)
-apps/reader-patches/   patches applied to the reader
-packages/              shared JS packages
+apps/studio/           Python studio & pipeline (pyproject.toml, uv.lock, video_pipeline/,
+                       scripts/, config/, assets/, tests/)
+apps/web/              public web app (Next.js)
+packages/              shared JS packages (@gns/db)
 supabase/              migrations, seed.sql, tests/access.sql
 docs/                  deploy guide, specs, ADRs, lessons
-drafts/                story drafts (git-ignored)
-prototypes/            throwaway prototypes
 ```
+
+External library layout (outside Git, e.g. `../giggle-and-snooze-library/`):
+
+```
+books/<slug>/          book.json, illustrations/, references/, nooks/, episode/, animation/, camera/,
+                       youtube/, blueprint.json; build/ (generated deliverables)
+drafts/                story drafts and idea runs
+build/studio/          studio job logs, thumbnails, autopilot records, studio.lock
+```
+
+Configure the books folder with `--books-dir PATH`, `KIDDO_BOOKS_DIR`, or in Studio under **Settings** (`~/.config/kiddo/settings.json`).
 
 Path rules: every book command takes `--book <slug>` (and `--root` for tests). Output names come from the book's title, never a hardcoded value. Read `config/` for tunables; do not hardcode them.
 
@@ -424,18 +411,14 @@ Set in your shell profile (`~/.zshrc`) or per command. None of these belong in t
 | `SUPABASE_URL` | `publish_store` | Supabase project URL (local: `http://127.0.0.1:54321`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | `publish_store` | Service-role key (server secret; local value from `supabase status`) |
 
-Storefront (`apps/web/.env.local`, copied from `.env.example`):
+Web app (`apps/web/.env.local`, copied from `.env.example`):
 
 | Variable | Scope |
 |---|---|
 | `NEXT_PUBLIC_SITE_URL` | public |
-| `NEXT_PUBLIC_READER_URL` | public |
 | `NEXT_PUBLIC_SUPABASE_URL` | public |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public |
 | `SUPABASE_SERVICE_ROLE_KEY` | secret (server only, never `NEXT_PUBLIC_`) |
-| `STRIPE_SECRET_KEY` | secret (test key locally) |
-| `STRIPE_WEBHOOK_SECRET` | secret (`whsec_...`, from `stripe listen` locally) |
-| `STRIPE_MEMBERSHIP_PRICE_ID` | secret (`price_...`) |
 
 Shared settings, not secrets, are in `config/*.json`. Sensible defaults are there; change them in the file, not in code.
 
@@ -450,6 +433,5 @@ Shared settings, not secrets, are in `config/*.json`. Sensible defaults are ther
 - **Studio says another studio is running:** only one is allowed per project. Stop the other one, or remove `build/studio/studio.lock` only if no studio process is running.
 - **Render or voice stage refuses to run:** the script or voice is not approved. Review the script, then run `synthesize_voices ... approve`. Approval is deliberate; the pipeline does not auto-approve except through `autopilot`.
 - **Supabase `db:start` fails:** Docker must be running. Free ports `54321`–`54324` if another project uses them.
-- **Reader submodule is empty:** run `git submodule update --init --recursive`.
 - **YouTube "Reconnect needed":** run `uv run python -m video_pipeline.youtube connect`.
 - **Missing cut models:** run `uv run python -m video_pipeline.cut_layers download` once on each machine.

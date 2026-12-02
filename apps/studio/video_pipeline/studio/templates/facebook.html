@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Facebook{% endblock %}
+{% block content %}
+{% set c = connection %}
+<header class="page-head">
+  <div>
+    <h1>Facebook</h1>
+    <p class="lede">One Facebook Page for the whole project. Publishes a few rendered book pages live and redirects families to YouTube for the full read-aloud.</p>
+  </div>
+</header>
+{% if notice %}<div class="notice info compact"><p>{{ notice }}</p></div>{% endif %}
+<section class="panel" id="facebook-client">
+  <div class="stage-title">
+    <h2>Meta App client</h2>
+    {% if c.client_ok %}<span class="state t-done">Ready</span>{% else %}<span class="state t-attention">Not set up</span>{% endif %}
+  </div>
+  {% if c.client_ok %}
+  <p class="stage-detail">The Meta App credentials are at <code>{{ c.client_file }}</code>.</p>
+  {% else %}
+  <p class="stage-detail">No usable Meta App client is set up: {{ c.client_reason }}</p>
+  <p class="small muted">Create a Meta App with Facebook Login (redirect URI <code>http://127.0.0.1:8765/facebook/callback</code>) and save <code>{"app_id": "...", "app_secret": "..."}</code> as <code>{{ c.client_file }}</code>.</p>
+  {% endif %}
+</section>
+<section class="panel" id="facebook-page">
+  <div class="stage-title">
+    <h2>Page</h2>
+    {% if c.state == "reconnect_needed" %}<span class="state t-attention">Reconnect needed</span>{% elif c.page %}<span class="state t-done">Connected</span>{% else %}<span class="state">Not connected</span>{% endif %}
+  </div>
+  {% if c.state == "reconnect_needed" %}
+  <p class="stage-detail">{{ c.reconnect_reason }}. Publishing stays off until you reconnect.</p>
+  {% endif %}
+  {% if c.check_note %}<p class="small muted">{{ c.check_note }}.</p>{% endif %}
+  {% if choices %}
+  <form method="post" action="/facebook/select" class="stack" id="facebook-picker">
+    <label>Choose which Facebook Page to connect
+      <select name="page_id" required>
+        {% for choice in choices %}
+        <option value="{{ choice.id }}">{{ choice.name }} ({{ choice.id }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="controls">
+      <button type="submit">Use selected Page</button>
+    </div>
+  </form>
+  {% endif %}
+  {% if c.page %}
+  <dl class="facts">
+    <dt>Page</dt><dd>{{ c.page.name }}</dd>
+    <dt>Page id</dt><dd><code>{{ c.page.id }}</code></dd>
+    <dt>Connected at</dt><dd>{{ c.page.connected_at }}</dd>
+  </dl>
+  <form method="post" action="/facebook/disconnect" class="inline">
+    <label class="check"><input type="checkbox" name="confirm" value="1" required> Forget this Page's access (revoked with Facebook)</label>
+    <button class="secondary" type="submit">Disconnect</button>
+  </form>
+  {% endif %}
+  {% if not c.page or c.state == "reconnect_needed" %}
+  {% if not c.page and not choices %}<p class="stage-detail">Not connected.</p>{% endif %}
+  {% if c.client_ok %}
+  <div class="controls">
+    <form method="post" action="/facebook/connect" class="inline">
+      <button type="submit">Connect page</button>
+    </form>
+    <span class="reason">Facebook asks for Page list, engagement and post management access.</span>
+  </div>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

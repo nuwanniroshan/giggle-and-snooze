@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,59 +9,8 @@ const STUDIO_DIR = path.join(ROOT_DIR, "apps", "studio");
 const NEXT_BIN = path.join(WEB_DIR, "node_modules", "next", "dist", "bin", "next");
 const TSC_BIN = path.join(WEB_DIR, "node_modules", "typescript", "bin", "tsc");
 
-function checkHostFree(port, host) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", (err) => {
-      if (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT") {
-        resolve(true);
-      } else {
-        resolve(false);
-      }
-    });
-    server.listen({ port, host, exclusive: true }, () => {
-      server.close(() => resolve(true));
-    });
-  });
-}
-
-async function isPortAvailable(port) {
-  if (port === 3000) return false;
-  const [v4Loopback, v4Any, v6Loopback] = await Promise.all([
-    checkHostFree(port, "127.0.0.1"),
-    checkHostFree(port, "0.0.0.0"),
-    checkHostFree(port, "::1"),
-  ]);
-  return v4Loopback && v4Any && v6Loopback;
-}
-
-function getEphemeralPort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-async function pickRandomPort(min, max, exclude = new Set([3000])) {
-  const span = max - min + 1;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const candidate = min + Math.floor(Math.random() * span);
-    if (exclude.has(candidate)) continue;
-    if (await isPortAvailable(candidate)) {
-      return candidate;
-    }
-  }
-  const fallback = await getEphemeralPort();
-  if (!exclude.has(fallback)) return fallback;
-  return getEphemeralPort();
-}
+const WEB_PORT = 7002;
+const STUDIO_PORT = 7001;
 
 function extractExplicitPort(args, envVarName) {
   const remaining = [];
@@ -109,9 +57,9 @@ function runProcess(command, args, options = {}) {
   });
 }
 
-async function startWeb(mode, rawArgs, excludePorts = new Set([3000])) {
+async function startWeb(mode, rawArgs) {
   const { port: requestedPort, extraArgs } = extractExplicitPort(rawArgs, "WEB_PORT");
-  const port = requestedPort ?? (await pickRandomPort(3100, 3999, excludePorts));
+  const port = requestedPort ?? WEB_PORT;
   const subcommand = mode === "web-start" ? "start" : "dev";
 
   console.log(`\n[web] Assigned port ${port} → http://localhost:${port}\n`);
@@ -132,12 +80,12 @@ async function startWeb(mode, rawArgs, excludePorts = new Set([3000])) {
   );
 }
 
-async function startStudio(rawArgs, excludePorts = new Set([3000])) {
+async function startStudio(rawArgs) {
   const { port: requestedPort, extraArgs } = extractExplicitPort(
     rawArgs,
     "STUDIO_PORT",
   );
-  const port = requestedPort ?? (await pickRandomPort(8100, 8999, excludePorts));
+  const port = requestedPort ?? STUDIO_PORT;
 
   console.log(`\n[studio] Assigned port ${port} → http://127.0.0.1:${port}\n`);
 
@@ -197,13 +145,8 @@ async function main() {
   }
 
   if (target === "both") {
-    const used = new Set([3000]);
-    const webPort = await pickRandomPort(3100, 3999, used);
-    used.add(webPort);
-    const studioPort = await pickRandomPort(8100, 8999, used);
-
-    const webChild = await startWeb("web", ["--port", String(webPort)]);
-    const studioChild = await startStudio(["--port", String(studioPort)]);
+    const webChild = await startWeb("web", []);
+    const studioChild = await startStudio([]);
 
     const shutdown = () => {
       webChild.kill("SIGINT");

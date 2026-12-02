@@ -1,0 +1,239 @@
+{% extends "book_base.html" %}
+{% from "_macros.html" import badge, tone_of, animation_controls, job_log %}
+{% set here = 'animation' %}
+{% block title %}Page {{ row.page_number }} animation: {{ book.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ static_url('animation.css') }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Page {{ row.page_number }}</h1>
+  </div>
+  <nav class="pager" style="margin:0" aria-label="Pages">
+    <a href="/books/{{ book.slug }}/animation">All pages</a>
+    {% if prev %}<a href="/books/{{ book.slug }}/animation/{{ prev }}">Previous: page {{ prev }}</a>{% endif %}
+    {% if next %}<a href="/books/{{ book.slug }}/animation/{{ next }}">Next: page {{ next }}</a>{% endif %}
+  </nav>
+</header>
+<section class="panel">
+  <p class="controls"><span class="muted">Plan</span> <span class="state t-{{ tone_of(row.plan_state) }}{% if row.plan_state in ('stale', 'invalid') %} strong{% endif %}">{{ row.plan_state }}</span>
+     <span class="muted">Cut</span> <span class="state t-{{ tone_of(row.cut_state) }}">{{ row.cut_state }}</span>
+     <span class="muted">Camera</span> <span class="state t-{{ tone_of(camera.state) }}">{{ camera.state }}</span></p>
+  {% if row.detail %}<p class="strong">{{ row.detail }}</p>{% endif %}
+  {% if row.empty_layers %}<p class="strong">Empty layers (the cut found nothing): {{ row.empty_layers|join(', ') }}</p>{% endif %}
+  <div class="controls">
+    {% for item in page_controls %}
+    <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/run/{{ item.stage }}" class="inline">
+      {% if item.force %}<input type="hidden" name="force" value="1">{% endif %}
+      <button{% if loop.index > 1 %} class="secondary"{% endif %} type="submit"{% if item.blocked %} disabled title="{{ item.blocked }}"{% endif %}>{{ item.button }}</button>
+    </form>
+    {% endfor %}
+    {% if page_controls and page_controls[0].blocked %}<span class="reason">{{ page_controls[0].blocked }}</span>{% endif %}
+  </div>
+  <div class="controls">
+    <details class="more">
+      <summary>Run on all pages</summary>
+      {{ animation_controls(book, controls) }}
+    </details>
+  </div>
+  {% if animation_job %}
+  <div style="margin-top: var(--s-4)">{{ job_log(animation_job, 'Page animation', '') }}</div>
+  {% endif %}
+</section>
+<section class="panel" id="picture">
+  <div class="panel-head"><h2>Picture</h2><span class="muted">{{ row.picture }}</span></div>
+  <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/prompt">
+    <label for="prompt" class="small muted">Picture prompt (saved in book.json; the picture changes only when you repaint it)</label>
+    <textarea id="prompt" name="prompt" rows="5" style="width:100%"{% if prompt_blocked %} disabled{% endif %}>{{ prompt or '' }}</textarea>
+    {% if prompt_problems %}<ul class="attention">{% for p in prompt_problems %}<li class="strong">{{ p }}</li>{% endfor %}</ul>{% endif %}
+    <div class="controls">
+      <button class="secondary" type="submit"{% if prompt_blocked %} disabled{% endif %}>Save prompt</button>
+      {% if prompt_blocked %}<span class="reason">{{ prompt_blocked }}</span>{% endif %}
+    </div>
+  </form>
+  <div class="controls">
+    <details class="more">
+      <summary>Repaint page</summary>
+      <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/repaint" class="inline">
+        <label class="check"><input type="checkbox" name="confirm" value="1" required{% if repaint_blocked %} disabled{% endif %}> Replace this picture (one picture of ChatGPT image quota); its plan and layers are made again</label>
+        <button class="secondary" type="submit"{% if repaint_blocked %} disabled{% endif %}>Repaint page {{ row.page_number }}</button>
+      </form>
+    </details>
+    {% if repaint_blocked %}<span class="reason">{{ repaint_blocked }}</span>{% endif %}
+  </div>
+  {% if repaint_job %}
+  <div style="margin-top: var(--s-4)">{{ job_log(repaint_job, 'Picture repaint', '') }}</div>
+  {% endif %}
+</section>
+<section class="panel" id="cleanup">
+  <div class="panel-head"><h2>Cleanup</h2>{% if cleanup.state != 'none' %}<span class="state t-{{ 'done' if cleanup.state == 'accepted' else 'attention' }}">{{ 'accepted' if cleanup.state == 'accepted' else 'to review' }}</span>{% endif %}</div>
+  <p class="muted">Finds stray blobs and other artifacts, removes them with a mask and a fill, and keeps the previous picture as a backup. Its plan and layers show stale; run Plan and Cut again.</p>
+  <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/cleanup" class="inline">
+    {% if cleanup.has_bak %}<label class="check"><input type="checkbox" name="confirm" value="1" required{% if cleanup_blocked %} disabled{% endif %}> Overwrite the existing backup picture (.bak)</label>{% endif %}
+    <button class="secondary" type="submit"{% if cleanup_blocked %} disabled{% endif %}>Clean artifacts</button>
+    {% if cleanup_blocked %}<span class="reason">{{ cleanup_blocked }}</span>{% endif %}
+  </form>
+  {% if cleanup.state != 'none' %}
+  <div class="before-after">
+    <figure class="anim"><img src="{{ bak_url }}" alt="Page {{ row.page_number }} before cleanup"><figcaption>Before (.bak)</figcaption></figure>
+    <figure class="anim"><img src="{{ picture_url }}" alt="Page {{ row.page_number }} after cleanup"><figcaption>After</figcaption></figure>
+  </div>
+  {% if cleanup.applied %}<h3>Cleaned regions</h3><ul>{% for a in cleanup.applied %}<li>{{ a.reason }}</li>{% endfor %}</ul>{% endif %}
+  {% if cleanup.skipped %}<h3>Skipped regions</h3><ul>{% for a in cleanup.skipped %}<li><strong>{{ a.reason }}</strong>: {{ a.why }}</li>{% endfor %}</ul>{% endif %}
+  <div class="controls">
+    {% if cleanup.state == 'review' %}
+    <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/cleanup/accept" class="inline"><button type="submit"{% if cleanup_blocked %} disabled{% endif %}>Accept</button></form>
+    {% endif %}
+    <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/cleanup/revert" class="inline"><button class="secondary" type="submit"{% if cleanup_blocked %} disabled{% endif %}>Revert to the .bak</button></form>
+  </div>
+  {% endif %}
+  {% if cleanup_job %}
+  <div style="margin-top: var(--s-4)">{{ job_log(cleanup_job, 'Artifact cleanup', '') }}</div>
+  {% endif %}
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>Preview</h2>{% if row.will_animate %}<span class="state t-done">animated</span>{% else %}<span class="state">still: {{ row.still_reason }}</span>{% endif %}</div>
+  <p class="muted">Renders this page with its voice, camera and captions (the voice track is needed, not the audio approval). The full render reuses it.</p>
+  <div class="controls">
+    <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/preview" class="inline">
+      <button type="submit"{% if preview_blocked %} disabled{% endif %}>Preview page {{ row.page_number }}</button>
+    </form>
+    {% if preview_blocked %}<span class="reason">{{ preview_blocked }}</span>{% endif %}
+  </div>
+  {% if preview_job %}
+  <div style="margin-top: var(--s-4)">{{ job_log(preview_job, 'Page preview', '') }}</div>
+  {% endif %}
+  {% if preview_url %}
+  <div class="cinema" style="margin-top: var(--s-4)"><video class="preview" controls preload="metadata" poster="{{ picture_url }}" src="{{ preview_url }}"></video></div>
+  {% endif %}
+</section>
+{% if plan is none %}
+<p class="empty" style="margin-bottom: var(--s-4)">{% if row.plan_state == 'none' %}No plan for this page yet. Run Plan pictures.{% else %}The plan cannot be shown.{% endif %}</p>
+<img class="cut" src="{{ picture_url }}" alt="Page {{ row.page_number }} picture">
+{% else %}
+{% set w = plan.picture.width %}{% set h = plan.picture.height %}
+{% set unit = [w, h]|max / 100 %}
+<section class="panel">
+  <div class="panel-head"><h2>Layers on the picture</h2></div>
+  <figure class="anim">
+    <img src="{{ picture_url }}" alt="Page {{ row.page_number }} picture" width="{{ w }}" height="{{ h }}">
+    <svg viewBox="0 0 {{ w }} {{ h }}" aria-label="layer boxes, points, local details and effect regions" style="--u: {{ unit }}px">
+      {% for e in plan.effects %}{% if e.region and e.region.box %}{% set b = e.region.box %}
+      <rect class="effect" x="{{ b[0] }}" y="{{ b[1] }}" width="{{ b[2] - b[0] }}" height="{{ b[3] - b[1] }}"/>
+      <text x="{{ b[0] + unit }}" y="{{ b[3] - unit }}" font-size="{{ unit * 2.4 }}">{{ e.type }}</text>
+      {% endif %}{% endfor %}
+      {% for l in plan.layers %}{% set b = l.box %}{% set col = palette[loop.index0 % palette|length] %}
+      <rect class="layer" x="{{ b[0] }}" y="{{ b[1] }}" width="{{ b[2] - b[0] }}" height="{{ b[3] - b[1] }}" style="stroke: {{ col }}"/>
+      {% if l.support == 'grounded' %}{% set gy = (b[3] - (b[3] - b[1]) * 0.15)|round(1) %}
+      <line class="grounded" x1="{{ b[0] }}" y1="{{ gy }}" x2="{{ b[2] }}" y2="{{ gy }}" style="stroke: {{ col }}"/>
+      {% endif %}
+      <text x="{{ b[0] + unit }}" y="{{ b[1] + unit * 3 }}" font-size="{{ unit * 2.4 }}">{{ l.name }}</text>
+      {% for p in l.include_points %}<circle class="inc" cx="{{ p[0] }}" cy="{{ p[1] }}" r="{{ unit }}"/>{% endfor %}
+      {% for p in l.exclude_points %}<circle class="exc" cx="{{ p[0] }}" cy="{{ p[1] }}" r="{{ unit }}"/>{% endfor %}
+      {% endfor %}
+      {% for d in plan.details %}{% set b = d.box %}
+      <rect class="detail" x="{{ b[0] }}" y="{{ b[1] }}" width="{{ b[2] - b[0] }}" height="{{ b[3] - b[1] }}"{% if d.layer and d.layer in layer_colours %} style="stroke: {{ layer_colours[d.layer] }}"{% endif %}/>
+      <text x="{{ b[0] + unit }}" y="{{ b[3] - unit * 0.8 }}" font-size="{{ unit * 2.1 }}">{{ d.type }}</text>
+      {% endfor %}
+      {% if camera.box %}{% set b = camera.box %}
+      <rect class="subject" x="{{ b[0] }}" y="{{ b[1] }}" width="{{ b[2] - b[0] }}" height="{{ b[3] - b[1] }}"/>
+      <text x="{{ b[0] + unit }}" y="{{ b[3] - unit }}" font-size="{{ unit * 2.4 }}">camera: {{ camera.subject }}</text>
+      {% endif %}
+    </svg>
+    <figcaption class="muted">Boxes in each layer's mask colour (with a dashed line at the fixed lower 15% of grounded layers); dotted boxes are local detail regions, long-dashed boxes are effect regions, and the solid white box is the camera's subject. Filled dots are include points, hollow dots are exclude points.</figcaption>
+  </figure>
+</section>
+<section class="panel">
+  <h2>Camera</h2>
+  <p>
+    <span class="state t-{{ tone_of(camera.state) }}">camera {{ camera.state }}</span>
+    {% if camera.subject %}<strong>{{ camera.subject }}</strong>{% endif %}
+  </p>
+  {% if camera.state == 'current' or camera.subject %}
+  <ul class="small">
+    <li>Box <span class="mono">{{ camera.box|list }}</span></li>
+    {% if camera.target %}<li>Target <span class="mono">x {{ camera.target.x }}, y {{ camera.target.y }}, zoom {{ camera.target.zoom }}</span></li>{% else %}<li>No camera target (no Q&amp;A on this page)</li>{% endif %}
+    <li>Captions on the <strong>{{ camera.band }}</strong> edge</li>
+  </ul>
+  {% endif %}
+  {% if camera.reason %}<p class="muted small">{{ camera.reason }}</p>{% endif %}
+</section>
+<section class="panel">
+  <h2>Layers</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Layer</th><th>z</th><th>Depth</th><th>Pivot</th><th>Motions</th></tr></thead>
+    <tbody>
+    {% for l in plan.layers %}
+    <tr>
+      <td><span class="swatch" style="background: {{ palette[loop.index0 % palette|length] }}"></span> <strong>{{ l.name }}</strong>{% if l.name in row.empty_layers %} <span class="state strong">empty</span>{% endif %}<br><span class="muted">{{ l.description }}</span></td>
+      <td>{{ l.z }}</td>
+      <td>{{ l.depth }}{% if l.support == 'grounded' %}<br><span class="muted">grounded</span>{% endif %}</td>
+      <td class="mono">{{ l.pivot|list }}</td>
+      <td>{% for m in l.motions %}<div>{{ m.type }} <span class="muted">amplitude</span> {{ m.amplitude }} <span class="muted">period</span> {{ m.period_s }} s <span class="muted">phase</span> {{ m.phase }}{% if m.direction %} <span class="muted">direction</span> {{ m.direction|list }}{% endif %}</div>{% else %}<span class="muted">still</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+<section class="panel">
+  <h2>Local details</h2>
+  {% if plan.details %}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Motion</th><th>Region</th><th>Amplitude</th><th>Period</th><th>Parameters</th></tr></thead>
+    <tbody>{% for d in plan.details %}<tr>
+      <td><strong>{{ d.type }}</strong>{% if d.description %}<br><span class="muted">{{ d.description }}</span>{% endif %}</td>
+      <td>{% if d.layer %}{% if d.layer in layer_colours %}<span class="swatch" style="background: {{ layer_colours[d.layer] }}"></span> {% endif %}layer <strong>{{ d.layer }}</strong>{% else %}static picture{% endif %}<br><span class="mono">{{ d.box|list }}</span></td>
+      <td>{{ d.amplitude }}</td>
+      <td>{{ d.period_s }} s</td>
+      <td><span class="muted">phase</span> {{ d.phase }}{% if d.type in ('sway', 'flow') %}<br><span class="muted">direction</span> <span class="mono">{{ d.direction|list }}</span>{% elif d.type == 'blink' %}<br><span class="muted">angle</span> {{ d.angle_deg }}°{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">No local details.</p>{% endif %}
+</section>
+<section class="panel">
+  <h2>Effects</h2>
+  {% if plan.effects %}
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Effect</th><th>Region</th><th>Intensity</th><th>Colour</th></tr></thead>
+    <tbody>
+    {% for e in plan.effects %}
+    <tr>
+      <td><strong>{{ e.type }}</strong></td>
+      <td class="mono">{% if e.region is none %}whole picture{% elif e.region.layer %}{% if e.region.layer in layer_colours %}<span class="swatch" style="background: {{ layer_colours[e.region.layer] }}"></span> {% endif %}layer {{ e.region.layer }}{% if e.region.box %} in {{ e.region.box|list }}{% endif %}{% elif e.region.box %}{{ e.region.box|list }}{% else %}whole picture{% endif %}</td>
+      <td>{{ e.intensity }}</td>
+      <td>{% if e.colour %}<span class="swatch" style="background: {{ e.colour }}"></span> <span class="mono">{{ e.colour }}</span>{% else %}none{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No effects.</p>
+  {% endif %}
+</section>
+{% if mask_url %}
+<section class="panel">
+  <h2>Cut</h2>
+  <p class="small">Masks over the dimmed picture, each in its layer's colour</p>
+  <img class="cut" src="{{ mask_url }}" alt="Layer masks for page {{ row.page_number }}">
+  <p class="small">Filled background</p>
+  <img class="cut" src="{{ background_url }}" alt="Filled background for page {{ row.page_number }}">
+  {% if cut_layers %}
+  <h3>Cutout layers</h3>
+  <div class="cut-grid">
+    {% for cl in cut_layers %}
+    <figure class="cut-card">
+      {% if cl.url and not cl.empty %}<img src="{{ cl.url }}" alt="Cutout layer {{ cl.name }} for page {{ row.page_number }}" loading="lazy">{% endif %}
+      <figcaption><span class="swatch" style="background: {{ cl.colour }}"></span> <strong>{{ cl.name }}</strong>{% if cl.empty %} <span class="state strong">empty</span>{% endif %}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
