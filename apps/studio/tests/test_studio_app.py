@@ -879,6 +879,8 @@ def test_book_page_links_to_animation_with_summary(animated):  # AC-5.1
     s, _folder, _ah = animated
     html = s.client.get(f"/books/{PILOT_SLUG}").text
     assert f'href="/books/{PILOT_SLUG}/animation"' in html
+    assert 'class="illustration-grid"' in html
+    assert f'href="/books/{PILOT_SLUG}/animation/1"' in html
     assert "1 of 8 plans, 0 cut" in text_of(html)
 
 
@@ -894,6 +896,7 @@ def test_animation_view_lists_page_states(animated):  # AC-5.1
     assert "ok" in text and "none" in text and "invalid" in text
     assert "needs cut" in text
     assert f'href="/books/{PILOT_SLUG}/animation/1"' in r.text
+    assert 'class="stage-children"' not in r.text
 
 
 def test_animation_page_shows_the_plan(animated):  # AC-5.2
@@ -906,11 +909,26 @@ def test_animation_page_shows_the_plan(animated):  # AC-5.2
         assert word in text, word
     assert "[28, 28]" in text and "[7, 44]" in text  # pivots
     assert f'src="/media/{PILOT_SLUG}/illustration/page_01.png"' in html
+    assert 'aria-current="page"' in re.search(r'<nav class="stage-children".*?</nav>', html, re.S).group(0)
+    assert html.count(f'src="/media/{PILOT_SLUG}/illustration/page_01.png"') == 1
+    inspector = re.search(r'<aside class="studio-inspector".*?</aside>', html, re.S).group(0)
+    assert "Page properties" in inspector and "page_01.png" not in inspector
     svg = re.search(r"<svg[^>]*viewBox=\"0 0 64 48\".*?</svg>", html, re.S)
     assert svg is not None
     assert len(re.findall(r"<rect\b[^>]*class=\"layer", svg.group(0))) == 2
     assert len(re.findall(r"<circle\b", svg.group(0))) == 4  # 2 include + 2 exclude points
     assert "needs cut" in text
+
+
+def test_animation_page_activity_log_falls_back_to_the_book_job(animated):
+    s, _folder, _ah = animated
+    r = s.client.post(f"/books/{PILOT_SLUG}/run/script")
+    assert r.status_code == 303
+    s.wait()
+    html = s.client.get(f"/books/{PILOT_SLUG}/animation/1").text
+    assert html.count('class="terminal"') == 1
+    log = re.search(r'<pre class="log" id="activity-log"[^>]*>(.*?)</pre>', html, re.S).group(1)
+    assert "finished" in log
 
 
 def test_animation_page_after_cut_shows_masks_and_background(animated):  # AC-5.3
@@ -1240,11 +1258,27 @@ def test_book_screens_share_the_sidebar_with_the_current_place_marked(approved):
         f"/books/{PILOT_SLUG}": f"/books/{PILOT_SLUG}",
         f"/books/{PILOT_SLUG}/script": f"/books/{PILOT_SLUG}/script",
         f"/books/{PILOT_SLUG}/audio": f"/books/{PILOT_SLUG}/audio",
+        f"/books/{PILOT_SLUG}/animation": f"/books/{PILOT_SLUG}/animation",
+        f"/books/{PILOT_SLUG}/animation/1": f"/books/{PILOT_SLUG}/animation",
         f"/books/{PILOT_SLUG}/video": f"/books/{PILOT_SLUG}/video",
     }
     for url, here in pages.items():
         html = s.client.get(url).text
         assert 'class="book-side"' in html, url
+        assert 'class="studio-menu-bar"' in html, url
+        assert 'class="studio-toolbar"' in html, url
+        assert 'class="workspace-head"' in html, url
+        assert 'class="book-main"' in html, url
+        assert 'class="stage-nav"' in html, url
+        assert 'class="pipeline-map"' not in html, url
+        assert 'data-panel-title' in html and "Book pipeline" not in html, url
+        assert 'aria-label="Inspector"' in html, url
+        assert 'data-bottom-tab="logs"' in html, url
+        assert 'data-panel-tab="books"' in html, url
+        assert 'class="inspector-cover"' not in html, url
+        assert html.count('class="terminal"') <= 1, url
+        assert 'Autopilot log' not in html and 'Last animation run' not in html, url
+        assert '<div class="canvas-toolbar">\n  <h2>' not in html, url
         assert re.search(rf'href="{re.escape(here)}"[^>]*aria-current="page"', html), url
 
 
@@ -1502,7 +1536,9 @@ def test_page_animation_controls(animated):
     s.wait()
     assert s.commands.calls[-1] == ("plan", PILOT_SLUG, 2)
     assert "finished" in text_of(s.client.get(f"/books/{PILOT_SLUG}/animation/2").text)
-    assert "finished" not in text_of(s.client.get(f"/books/{PILOT_SLUG}/animation/1").text)
+    page_one = s.client.get(f"/books/{PILOT_SLUG}/animation/1").text
+    assert "finished" in text_of(page_one)
+    assert page_one.count('class="terminal"') == 1
 
     # Page 1 has a plan: Cut runs, then Ground runs.
     ah.cut(folder, pages=[1])

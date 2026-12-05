@@ -297,6 +297,7 @@ class Studio:
             static_url=static_url,
             draft_has_blueprint=lambda draft_id: self.drafts.blueprint_path(draft_id).is_file(),
             draft_autopilot=self.draft_autopilot,
+            draft_existing_book=self.drafts.existing_book_slug,
             flow_steps=self.flow_steps,
             cover_url=self.cover_url,
             human_size=human_size,
@@ -329,8 +330,25 @@ class Studio:
         }
 
     def render(self, request: Request, name: str, context: dict, status: int = 200) -> Response:
+        page_context = {"running": self.running(), **context}
+        book = page_context.get("book")
+        if book is not None:
+            page_job_keys = ("animation_job", "preview_job", "repaint_job", "cleanup_job")
+            if any(key in context for key in page_job_keys):
+                page_jobs = [context[key] for key in page_job_keys if context.get(key)]
+                activity_job = (
+                    max(page_jobs, key=lambda job: job.get("started_at") or "")
+                    if page_jobs
+                    else self.last_job(book)
+                )
+                page_context.setdefault(
+                    "activity_job", activity_job
+                )
+            else:
+                page_context.setdefault("activity_job", context.get("job") or self.last_job(book))
+            page_context.setdefault("library_books", sb.list_books(self.paths))
         return self.templates.TemplateResponse(
-            request, name, {"running": self.running(), **context}, status_code=status
+            request, name, page_context, status_code=status
         )
 
     def message(self, request: Request, title: str, lines: list[str], status: int, back=None):
@@ -632,6 +650,7 @@ class Studio:
             "steps": steps,
             "status": status,
             "stages": stages,
+            "rows": rows,
             "has_script": sb.script_path(self.paths, book).exists(),
             "job": self.last_job(book),
             "blueprint": sb.blueprint_status(self.paths, book),
@@ -1479,6 +1498,9 @@ class Studio:
         draft = self.draft_or_none(request)
         if draft is None:
             return self.not_found(request)
+        form = await request.form()
+        overwrite = form.get("overwrite") == "yes"
+        run_autopilot = form.get("autopilot") == "1"
         with self.write_lock:
             if self.busy_reason():
                 problems = [f"Refused: {self.busy_reason()}."]
@@ -1486,26 +1508,34 @@ class Studio:
                     request, "draft.html", {"draft": draft, "problems": problems}, 409
                 )
             try:
-                slug = self.drafts.create_book(draft["id"])
+                slug = self.drafts.create_book(draft["id"], overwrite=overwrite)
             except DraftError as exc:
                 return self.render(
                     request, "draft.html", {"draft": draft, "problems": [str(exc)]}, 409
                 )
-            self._paint_new_book(slug)
+            if run_autopilot:
+                self._start_new_book(slug, sb.AUTOPILOT_STAGE)
+            else:
+                self._paint_new_book(slug)
         return RedirectResponse(f"/books/{slug}", status_code=303)
+
+    def _start_new_book(self, slug: str, stage: str) -> None:
+        """Start `stage` (paint or autopilot) for a just-created book under `write_lock`.
+        A start that fails never undoes the book (AC-1.2)."""
+        book = sb.get_book(self.paths, slug)
+        if book is None or book.error or self.busy_reason() is not None:
+            return
+        try:
+            cmd = self.command_for(stage, book, self.paths)
+            self.runner.start(slug, stage, cmd)
+        except (Busy, ValueError):
+            pass
 
     def _paint_new_book(self, slug: str) -> None:
         """Start painting a just-created book's pictures (spec 016 FR-2; call under `write_lock`).
         Nothing else starts by itself (FR-5), and a start that fails never undoes the book: its
         page shows the missing pictures and offers Paint (AC-1.2)."""
-        book = sb.get_book(self.paths, slug)
-        if book is None or book.error or self.busy_reason() is not None:
-            return
-        try:
-            cmd = self.command_for(sb.PAINT_STAGE, book, self.paths)
-            self.runner.start(slug, sb.PAINT_STAGE, cmd)
-        except (Busy, ValueError):
-            pass
+        self._start_new_book(slug, sb.PAINT_STAGE)
 
     async def discard_draft(self, request: Request) -> Response:
         draft = self.draft_or_none(request)
@@ -1980,6 +2010,7 @@ class Studio:
         context = {
             "book": book,
             "steps": self.flow_steps(book, rows=rows),
+            "rows": rows,
             "row": row,
             "plan": plan,
             "camera": camera,

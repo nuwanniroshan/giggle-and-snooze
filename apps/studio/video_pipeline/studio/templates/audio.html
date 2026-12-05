@@ -3,17 +3,15 @@
 {% set here = 'audio' %}
 {% block title %}Audio: {{ book.title }}{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Listen and approve</h1>
-    <p class="lede">Play the full preview. Listen for robotic or garbled speech, wrong names and tags read aloud.</p>
-  </div>
+<div class="canvas-toolbar">
   {% if record and (record.status != 'approved' or record.by == 'autopilot') %}
   <div class="head-actions">
     <form method="post" action="/books/{{ book.slug }}/audio/approve" class="inline"><button class="big" type="submit">Approve audio</button></form>
   </div>
   {% endif %}
-</header>
+  <span class="head-spacer"></span>
+</div>
+<p class="workspace-intro">Play the full preview. Listen for robotic or garbled speech, wrong names and tags read aloud.</p>
 {% if error %}
 <section class="notice"><h2>Not approved</h2><p>{{ error }}</p></section>
 {% endif %}

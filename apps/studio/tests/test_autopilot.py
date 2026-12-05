@@ -532,3 +532,84 @@ def test_cli_prints_a_header_per_stage(paths, monkeypatch, capsys):  # AC-4.1: t
     go(paths, world)
     out = capsys.readouterr().out
     assert "== autopilot: plan ==" in out and "== autopilot: build ==" in out
+
+
+# --- self-healing layer cutting ---------------------------------------------------------------
+
+
+def test_cut_guide_violation_replans_failing_page_and_continues(paths, monkeypatch, capsys):
+    world = World(missing=[], unplanned=[], uncut=[1, 2]).install(monkeypatch)
+    cut_attempts = 0
+
+    def run_child(cmd):
+        nonlocal cut_attempts
+        stage = stage_of(cmd)
+        if stage == "cut":
+            world.calls.append(stage)
+            world.cmds.append(cmd)
+            cut_attempts += 1
+            if cut_attempts == 1:
+                world.uncut = [2]  # page 1 succeeded before page 2 failed
+                return 1, [
+                    "  page 01: cut – 1.2 s",
+                    "error: page 2: williams: mask does not satisfy exclude (624, 573); revise the box or guide points",
+                ]
+            world.uncut = []
+            return 0, ["cut ok"]
+        return world.run_child(cmd)
+
+    assert ap.run(paths, PILOT_SLUG, run_child=run_child, job_id="job-1") == 0
+    assert world.calls[:3] == ["cut", "plan", "cut"]
+    assert world.calls[-1] == "build"
+    replan_cmd = world.cmds[1]
+    assert "--page" in replan_cmd and replan_cmd[replan_cmd.index("--page") + 1] == "2"
+    assert "--force" in replan_cmd
+    assert "--feedback" in replan_cmd
+    assert "exclude (624, 573)" in replan_cmd[replan_cmd.index("--feedback") + 1]
+    assert run_file(paths)["state"] == "finished"
+    assert "cut self-heal (page 2, attempt 1/2)" in capsys.readouterr().out
+
+
+def test_cut_guide_violation_without_page_number_falls_back_to_first_uncut_page(paths, monkeypatch):
+    world = World(missing=[], unplanned=[], uncut=[2]).install(monkeypatch)
+    cut_attempts = 0
+
+    def run_child(cmd):
+        nonlocal cut_attempts
+        if stage_of(cmd) == "cut":
+            world.calls.append("cut")
+            world.cmds.append(cmd)
+            cut_attempts += 1
+            if cut_attempts == 1:
+                return 1, [
+                    "error: williams: mask does not satisfy exclude (624, 573); revise the box or guide points"
+                ]
+            world.uncut = []
+            return 0, ["cut ok"]
+        return world.run_child(cmd)
+
+    assert ap.run(paths, PILOT_SLUG, run_child=run_child, job_id="job-1") == 0
+    replan_cmd = world.cmds[1]
+    assert replan_cmd[replan_cmd.index("--page") + 1] == "2"
+
+
+def test_cut_non_plan_error_does_not_trigger_replan(paths, monkeypatch):
+    world = World(missing=[], unplanned=[], uncut=[1, 2]).install(monkeypatch)
+    world.fail["cut"] = (1, ["error: models not downloaded"])
+    assert go(paths, world) == 1
+    assert world.calls == ["cut"]
+    record = run_file(paths)
+    assert record["state"] == "failed" and record["stage"] == "cut"
+
+
+def test_cut_self_heal_stops_after_max_retries_per_page(paths, monkeypatch):
+    world = World(missing=[], unplanned=[], uncut=[1, 2]).install(monkeypatch)
+    world.fail["cut"] = (
+        1,
+        ["error: page 2: williams: mask does not satisfy exclude (624, 573); revise the box or guide points"],
+    )
+    assert go(paths, world) == 1
+    assert world.calls == ["cut", "plan", "cut", "plan", "cut"]
+    last_plan = world.cmds[3]
+    assert "Final retry" in last_plan[last_plan.index("--feedback") + 1]
+    assert run_file(paths)["state"] == "failed"

@@ -3,11 +3,6 @@
 {% set here = 'video' %}
 {% block title %}Video: {{ book.title }}{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Final episode</h1>
-  </div>
-</header>
 {% if final %}
 {% if check == 'out_of_date' %}
 <section class="notice info"><p>{{ badge('out_of_date') }} The inputs changed since this video was rendered; a re-render would change it.</p></section>

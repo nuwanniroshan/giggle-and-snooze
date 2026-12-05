@@ -469,7 +469,11 @@ or decorative effects just to pass this check. Only when neither movement nor an
 use one layer with motions [] and depth 0; explain why the main characters and substantial \
 scenery cannot move safely in that layer's description and your final line. \
 Include points on every intended \
-component; exclude nearby characters. Use depth 0 for grounded subjects to avoid sliding. \
+component (in heavy-ink-outline art, cover every dark/light hair mass, torso, both arms/cuffs, \
+and held props so the segmenter does not slice off sleeves, hair, or props); exclude nearby \
+characters. Place include_points well inside solid parts of the subject (avoid thin hair wisps, \
+narrow shafts, or edges) and place exclude_points clearly outside the subject's outline (at least \
+10 px away from edges; never on a held prop or inside the subject's silhouette). Use depth 0 for grounded subjects to avoid sliding. \
 For each: name (snake_case), description, a tight box \
 [x0,y0,x1,y1], optional include_points/exclude_points, z (higher = in front), depth \
 (0 far .. 1 near), pivot [x,y] where it would hinge, and motions from {motions} \
@@ -569,6 +573,7 @@ def plan_page(
     root: Path,
     force: bool = False,
     provider: Provider | None = None,
+    feedback: str | None = None,
 ) -> PlanOutcome:
     """Plan one page: keep a valid, current plan with substantial subjects (unless forced), else run the agent
     until it saves a valid plan or the attempts run out, feeding back the refusals. A stale
@@ -587,14 +592,19 @@ def plan_page(
         return PlanOutcome(number, "failed", f"{picture.name} is missing")
     attempts, time_limit = read_planning(root)
     base = plan_prompt(page, book, picture_identity(picture), limits)
-    feedback: list[str] = ["no attempts configured"]
+    if feedback:
+        base += (
+            "\nThe previous motion plan failed layer cutting. "
+            f"Revise the box or guide points to fix this and save again:\n- {feedback}"
+        )
+    refusals: list[str] = ["no attempts configured"]
     with tempfile.TemporaryDirectory(prefix="kiddo-plan-") as tmp:
         out = Path(tmp) / "plan.json"
         for attempt in range(1, attempts + 1):
             text = base
             if attempt > 1:
                 text += "\nThe last attempt was refused. Fix these problems and save again:\n"
-                text += "\n".join(f"- {problem}" for problem in feedback[:20])
+                text += "\n".join(f"- {problem}" for problem in refusals[:20])
             command = build_codex_command(
                 binary,
                 sys.executable,
@@ -618,7 +628,7 @@ def plan_page(
             log = folder.build_dir / "agent" / f"{stamp}-plan-p{number:02d}-{attempt}.jsonl"
             result = (provider or run_codex)(command, log, timeout_s=time_limit)
             if not out.exists():
-                feedback = _refusals(result)
+                refusals = _refusals(result)
                 continue
             try:
                 plan = load_plan(out, limits)  # the tool validated it; check again on the way in
@@ -626,14 +636,14 @@ def plan_page(
                 if selection_errors:
                     raise PlanError("; ".join(selection_errors))
             except PlanError as exc:
-                feedback = [str(exc)]
+                refusals = [str(exc)]
                 out.unlink(missing_ok=True)
                 continue
             if target.exists():
                 shutil.copyfile(target, target.with_name(target.name + ".bak"))
             save_plan(target, plan)
             return PlanOutcome(number, "written", replanned)
-    return PlanOutcome(number, "failed", feedback[0])
+    return PlanOutcome(number, "failed", refusals[0])
 
 
 def plan_book(
@@ -646,6 +656,7 @@ def plan_book(
     provider: Provider | None = None,
     binary: Path | None = None,
     log: Callable[[str], None] = print,
+    feedback: str | None = None,
 ) -> list[PlanOutcome]:
     """Plan every story page (or only `pages`). Covers and maps are not pages and get no plan.
     A failing page never stops the others; AgentUnavailable is raised before any page."""
@@ -664,6 +675,7 @@ def plan_book(
             root=root,
             force=force,
             provider=provider,
+            feedback=feedback,
         )
         reason = f" - {outcome.reason}" if outcome.reason else ""
         log(f"  page {outcome.page_number:02d}: {outcome.status}{reason}")
@@ -679,6 +691,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--book", required=True)
     parser.add_argument("--page", type=int, action="append", help="plan only this page (repeat)")
     parser.add_argument("--force", action="store_true", help="replace existing plans (.bak kept)")
+    parser.add_argument(
+        "--feedback",
+        default=None,
+        help="extra guidance (e.g. a layer-cutting failure) included when replanning",
+    )
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT)
     parser.add_argument("--books-dir", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -690,6 +707,7 @@ def main(argv: list[str] | None = None) -> int:
             root=Path(args.root),
             pages=args.page,
             force=args.force,
+            feedback=args.feedback,
         )
     except (LibraryError, AgentUnavailable, PlanError, OSError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

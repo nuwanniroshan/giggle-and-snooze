@@ -1,5 +1,5 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge, tone_of, job_log, problem_list %}
+{% from "_macros.html" import badge, tone_of, problem_list %}
 {% set here = 'book' %}
 {% block title %}{{ book.title }}{% endblock %}
 {% block content %}
@@ -49,7 +49,6 @@
     {% if ap.blocked %}<span class="reason">{{ ap.blocked }}</span>{% endif %}
     {% endif %}
   </div>
-  {% if ap.job %}{{ job_log(ap.job, 'Autopilot log', '') }}{% endif %}
 </section>
 <ol class="rail" aria-label="Pipeline">
   <li class="t-{{ tone_of(paint.state) }}{% if focus == 'paint' %} is-next{% endif %}" id="stage-paint">
@@ -61,6 +60,20 @@
       </div>
       <p class="stage-detail">{{ paint.detail }}</p>
       {% if paint.missing %}<p class="small muted">Missing: {{ paint.missing|join(', ') }}</p>{% endif %}
+      {% if rows %}
+      <div class="illustration-grid" aria-label="Story page illustrations">
+        {% for page in rows %}
+        <a class="illustration-tile" href="/books/{{ book.slug }}/animation/{{ page.page_number }}">
+          <span class="illustration-image">
+            {% if page.picture not in paint.missing %}
+            <img src="/media/{{ book.slug }}/thumb/{{ page.picture }}" alt="" loading="lazy" width="640" height="360">
+            {% else %}<span class="illustration-placeholder">Picture needed</span>{% endif %}
+          </span>
+          <span class="illustration-caption"><strong>Page {{ '%02d'|format(page.page_number) }}</strong><small>{% if page.picture in paint.missing %}Missing{% else %}Open picture{% endif %}</small></span>
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
       <div class="controls">
         {% if paint.missing %}
         <form method="post" action="/books/{{ book.slug }}/run/paint" class="inline">
@@ -355,7 +368,6 @@
     </section>
   </li>
 </ol>
-{{ job_log(job, 'Last run', 'No stage has run for this book in the studio yet.') }}
 </div>
 
 <div>

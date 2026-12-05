@@ -785,6 +785,56 @@ def test_refinement_refuses_cuts_that_violate_guides(kind) -> None:
         cut_layers.refine_layer_mask(mask, target)
 
 
+@pytest.mark.parametrize("kind", ["include", "exclude"])
+def test_refinement_tolerates_single_outlier_on_dense_guides(kind, capsys) -> None:
+    includes = [[22, 15], [24, 15], [26, 15], [24, 22], [26, 22]]
+    excludes = [[5, 5], [5, 25], [45, 5], [45, 25]]
+    if kind == "include":
+        includes.append([35, 15])  # 1 of 6 includes missed
+    else:
+        excludes.append([25, 18])  # 1 of 5 excludes hit
+    target = Layer.model_validate(layer(include_points=includes, exclude_points=excludes))
+    mask = np.zeros((H, W), bool)
+    mask[12:28, 20:30] = True
+    refined = cut_layers.refine_layer_mask(mask, target)
+    assert refined[15, 24] and not refined[5, 5]
+    assert "ignoring minor guide outlier" in capsys.readouterr().err
+
+
+def test_refinement_still_refuses_multi_point_failures_on_dense_guides() -> None:
+    target = Layer.model_validate(
+        layer(
+            include_points=[[22, 15], [24, 15], [26, 15], [24, 22], [35, 15], [35, 22]],
+            exclude_points=[[5, 5], [5, 25], [45, 5], [45, 25]],
+        )
+    )
+    mask = np.zeros((H, W), bool)
+    mask[12:28, 20:30] = True  # misses 2 includes -> still refused
+    with pytest.raises(SegmenterError, match="square"):
+        cut_layers.refine_layer_mask(mask, target)
+
+
+def test_decode_retries_without_single_minor_outlier_point() -> None:
+    target = Layer.model_validate(
+        layer(
+            include_points=[[22, 15], [24, 15], [26, 15], [24, 22], [26, 22], [35, 15]],
+            exclude_points=[[5, 5], [5, 25], [45, 5], [45, 25]],
+        )
+    )
+    calls = []
+
+    def decode(prompt: Layer):
+        calls.append((list(prompt.include_points), list(prompt.exclude_points)))
+        low = np.full((1, H, W), -2.0, np.float32)
+        low[0, 12:28, 20:30] = 2.0
+        return low, np.array([0.9], np.float32)
+
+    mask = cut_layers.decode_layer_mask(decode, target, (W, H), {"select_margin": 0.05})
+    assert mask[15, 24] and not mask[5, 5]
+    assert len(calls) == 3  # guided, box-only, trimmed retry without (35, 15)
+    assert (35, 15) not in calls[2][0]
+
+
 def test_lama_downsampling_keeps_thin_removal_mask() -> None:
     fill = cut_layers.LamaOnnx.__new__(cut_layers.LamaOnnx)
     fill.cfg = {
@@ -1028,3 +1078,11 @@ def test_cut_state_follows_the_manifest(tmp_path):
     assert state == "needs cut" and "square.png" in reason
     (layers_dir(folder, 1) / MANIFEST).write_text("{", encoding="utf-8")
     assert cut_state(folder, plan, config)[0] == "needs cut"
+
+
+def test_cut_book_includes_page_number_in_segmenter_error(tmp_path: Path) -> None:
+    folder = make_root(tmp_path)
+    write_picture(folder, n=2)
+    write_plan(folder, n=2, layers=[layer(include_points=[[25, 15]], exclude_points=[[25, 20]])])
+    with pytest.raises(SegmenterError, match=r"^page 2: square: mask does not satisfy exclude"):
+        run(folder, pages=[2])

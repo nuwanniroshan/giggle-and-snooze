@@ -182,3 +182,22 @@ def test_draft_written_before_spec_018_can_still_be_edited(root):
     record = store.new_draft(idea(), pages=8, author="Test Author")
     store.update(record["id"], state="ready", book=pre_018_book(), attempts=1, problems=[])
     assert store.update_page_text(record["id"], 2, "The teapot sang a happy song.") == []
+
+
+def test_create_book_overwrite_replaces_existing_book_and_removes_draft(root):
+    store = dr.DraftStore(root)
+    first_id = ready_draft(store)
+    slug = store.create_book(first_id)
+    stale_marker = BookFolder(slug, root).illustrations / "stale.png"
+    stale_marker.write_bytes(b"old")
+
+    second_id = ready_draft(store)
+    assert store.existing_book_slug(store.get(second_id)) == slug
+    with pytest.raises(dr.DraftError, match="already exists"):
+        store.create_book(second_id)
+
+    replaced = store.create_book(second_id, overwrite=True)
+    assert replaced == slug
+    assert BookFolder(slug, root).book_json.is_file()
+    assert not stale_marker.exists()
+    assert store.get(second_id) is None

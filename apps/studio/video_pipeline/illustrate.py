@@ -68,6 +68,13 @@ from video_pipeline.motion_plan import PlanError, PlanOutcome, load_limits, plan
 IMAGE_TIMEOUT_S = 600
 MIN_SIDE = 512
 LANDSCAPE_RATIO = (16, 9)
+BRAND_STYLE_REFERENCE = Path("assets/brand/style.jpg")
+STYLE_REFERENCE_LINE = (
+    "Use {which} strictly as the visual art-style reference: match its geometric angular "
+    "linework, heavy varying-weight dark ink outlines, high-contrast flat cel shading, vibrant "
+    "neon-acid palette, caricatured kinetic proportions and urban graphic-novel energy. Do not "
+    "copy the characters, outfits or scene from the style reference."
+)
 STYLE_LINE = (
     "Wide landscape picture-book illustration, generated at landscape size 1536x1024 (never "
     "square, never portrait). Compose it for a 16:9 film frame: keep every important character "
@@ -147,14 +154,38 @@ def _page_file(page: dict) -> str:
     return page.get("illustration_file") or f"page_{int(page['page_number']):02d}.png"
 
 
-def build_image_command(binary: Path, prompt: str, reference: Path | None) -> list[str]:
+def brand_style_reference(root: Path) -> Path | None:
+    """The shared brand art-style reference image (`assets/brand/style.jpg`), if present."""
+    path = Path(root) / BRAND_STYLE_REFERENCE
+    return path if path.is_file() else None
+
+
+def build_image_command(
+    binary: Path,
+    prompt: str,
+    reference: Path | None,
+    *,
+    style_reference: Path | None = None,
+) -> list[str]:
     command = [str(binary), *image_codex_flags()]
+    ref_notes: list[str] = []
+    if style_reference is not None:
+        command += ["-i", str(style_reference)]
+        if reference is not None:
+            ref_notes.append(STYLE_REFERENCE_LINE.format(which="the first attached image"))
+            ref_notes.append(
+                "Use the second attached image as this book's character and world continuity "
+                "reference: keep the characters' looks and designs consistent with it."
+            )
+        else:
+            ref_notes.append(STYLE_REFERENCE_LINE.format(which="the attached image"))
     if reference is not None:
         command += ["-i", str(reference)]
+    notes = ("\n\n" + "\n".join(ref_notes)) if ref_notes else ""
     task = (
         "Use the image generation tool to create this picture. Reply with only the absolute "
         "local path of the generated image. Do not use the shell to copy it to ./out.png; "
-        f"the calling pipeline will copy the image itself.\n\n{STYLE_LINE}\n\n"
+        f"the calling pipeline will copy the image itself.\n\n{STYLE_LINE}{notes}\n\n"
         f"{prompt}"
     )
     return [*command, "--", task]
@@ -191,23 +222,37 @@ def check_image(path: Path) -> None:
         raise IllustrateError(f"{path.name}: image too small ({width}x{height})")
 
 
-def paint_one(binary: Path, prompt: str, reference: Path | None, target: Path) -> None:
+def paint_one(
+    binary: Path,
+    prompt: str,
+    reference: Path | None,
+    target: Path,
+    *,
+    style_reference: Path | None = None,
+) -> None:
     """Paint one picture; a result that is not landscape is painted again (up to 3 tries)."""
     for attempt in range(3):
         try:
-            return _paint_once(binary, prompt, reference, target)
+            return _paint_once(binary, prompt, reference, target, style_reference=style_reference)
         except IllustrateError as exc:
             if "not landscape" not in str(exc) or attempt == 2:
                 raise
 
 
-def _paint_once(binary: Path, prompt: str, reference: Path | None, target: Path) -> None:
+def _paint_once(
+    binary: Path,
+    prompt: str,
+    reference: Path | None,
+    target: Path,
+    *,
+    style_reference: Path | None = None,
+) -> None:
     # Windows sandbox helpers can retain handles briefly after Codex exits.
     with tempfile.TemporaryDirectory(prefix="kiddo-image-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         try:
             result = subprocess.run(
-                build_image_command(binary, prompt, reference),
+                build_image_command(binary, prompt, reference, style_reference=style_reference),
                 cwd=work,
                 capture_output=True,
                 text=True,
@@ -267,12 +312,19 @@ def _returned_image(stdout: str | None, work: Path) -> Path | None:
 
 
 def _paint_cover_once(
-    binary: Path, prompt: str, logo: Path, reference: Path | None, work: Path, run
+    binary: Path,
+    prompt: str,
+    logo: Path,
+    reference: Path | None,
+    work: Path,
+    run,
+    *,
+    style_reference: Path | None = None,
 ) -> Path:
     """One titled-cover painting into `work/out.png` (returned)."""
     try:
         result = run(
-            build_cover_command(binary, prompt, logo, reference),
+            build_cover_command(binary, prompt, logo, reference, style_reference=style_reference),
             cwd=work,
             capture_output=True,
             text=True,
@@ -328,12 +380,14 @@ def paint_titled_cover(
     words: tuple[str, str],
     settings: CoverSettings,
     root: Path,
+    style_reference: Path | None = None,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     log: Callable[[str], None] = print,
 ) -> None:
-    """Paint one titled cover (spec 022): paint with only `reference` attached, trim to the
-    cover's shape, read it back and compare with `words` (title, subtitle). A failed try is
-    painted again, up to `settings.tries`; only a passing cover is written to `target`."""
+    """Paint one titled cover (spec 022): paint with `reference` (and optional `style_reference`)
+    attached, trim to the cover's shape, read it back and compare with `words` (title, subtitle).
+    A failed try is painted again, up to `settings.tries`; only a passing cover is written to
+    `target`."""
     logo = root / settings.logo
     shape = settings.shapes[target.stem]
     if target.stem == "cover_front":
@@ -343,7 +397,9 @@ def paint_titled_cover(
         with tempfile.TemporaryDirectory(prefix="kiddo-cover-", ignore_cleanup_errors=True) as tmp:
             work = Path(tmp)
             try:
-                out = _paint_cover_once(binary, prompt, logo, reference, work, run)
+                out = _paint_cover_once(
+                    binary, prompt, logo, reference, work, run, style_reference=style_reference
+                )
                 out = _processing_copy(out)
                 trim_to_ratio(out, shape)
                 check_image(out)
@@ -516,14 +572,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             bp = load_blueprint(folder.blueprint_path, load_context(args.root))
             style = style_text(bp)
             art = bp.art.model_dump() if hasattr(bp, "art") else None
+        style_ref = brand_style_reference(args.root)
+        paint_page = (
+            functools.partial(paint_one, style_reference=style_ref)
+            if style_ref is not None
+            else paint_one
+        )
         paint_cover = None
         if titled_covers(book):
             meta = book["metadata"]
+            cover_kwargs = {"style_reference": style_ref} if style_ref is not None else {}
             paint_cover = functools.partial(
                 paint_titled_cover,
                 words=(meta.get("title", ""), meta.get("subtitle", "")),
                 settings=settings,
                 root=args.root,
+                **cover_kwargs,
             )
         covers = {"art": art, "settings": settings}
         unplanned: list[str] = []
@@ -544,7 +608,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.cleanup:
             return _cleanup_main(args, book, folder, binary)
         if args.page is not None or args.cover:
-            return _repaint_main(args, book, folder, binary, style, planner, covers, paint_cover)
+            return _repaint_main(
+                args, book, folder, binary, style, planner, covers, paint_cover, paint_page
+            )
         art_sha = blueprint_sha256(folder.blueprint_path) if style else None
         # A new book can take several runs to finish. Record its direction before
         # the first image so interrupted runs retain provenance when resumed.
@@ -557,7 +623,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             folder.illustrations,
             binary,
             force=args.force,
-            paint=paint_one,
+            paint=paint_page,
             plan=planner,
             style=style,
             paint_cover=paint_cover,
@@ -613,20 +679,22 @@ def _cleanup_main(args, book, folder, binary) -> int:
     return 1
 
 
-def _repaint_main(args, book, folder, binary, style, planner, covers, paint_cover) -> int:
+def _repaint_main(
+    args, book, folder, binary, style, planner, covers, paint_cover, paint_page=paint_one
+) -> int:
     """Repaint one picture; a page is then planned and (with --cut) cut. Errors propagate to
     `main`, which reports them and exits 1."""
     if args.cover:
         stem = COVER_STEMS[args.cover]
         if stem == "cover_front_print" and paint_cover is None:
             raise IllustrateError("this book has no print cover (it was made before titled covers)")
-        paint = paint_cover if stem in TITLED_STEMS and paint_cover else paint_one
+        paint = paint_cover if stem in TITLED_STEMS and paint_cover else paint_page
         repaint_one(book, folder.illustrations, binary, stem, paint=paint, style=style, **covers)
         print(f"repainted {stem} (old picture kept as {stem}.png.bak)")
         return 0
     stem = page_stem(book, args.page)
     page = next(p for p in book["pages"] if int(p["page_number"]) == args.page)
-    repaint_one(book, folder.illustrations, binary, stem, paint=paint_one, style=style)
+    repaint_one(book, folder.illustrations, binary, stem, paint=paint_page, style=style)
     print(f"repainted {stem} (old picture kept as {stem}.png.bak)")
     outcome = planner(page)
     reason = f" – {outcome.reason}" if outcome.reason else ""

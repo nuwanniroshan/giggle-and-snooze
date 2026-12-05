@@ -248,7 +248,7 @@ def similarity_problems(
     cf = canonical(candidate.qa.format_key, cfg.format_synonyms)
     for label, other in others.items():
         if (
-            cm != "pencil-and-brush"
+            cm not in {"angular-cel", "pencil-and-brush"}
             and cm == canonical(other.art.medium_key, cfg.medium_synonyms)
             and cmood == canonical(other.mood.key, cfg.mood_synonyms)
         ):

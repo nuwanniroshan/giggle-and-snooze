@@ -177,8 +177,23 @@ class DraftStore:
         self.update(draft_id, book=book)
         return []
 
-    def create_book(self, draft_id: str) -> str:
-        """Turn a ready draft into `books/<slug>/` and remove the draft (AC-3.5, AC-3.6)."""
+    def existing_book_slug(self, draft: dict | None) -> str | None:
+        """If this draft's title resolves to an existing book folder, return its slug."""
+        if not draft or not isinstance(draft.get("book"), dict):
+            return None
+        title = str((draft["book"].get("metadata") or {}).get("title") or "").strip()
+        if not title:
+            return None
+        slug = slugify(title)
+        if slug in RESERVED_SLUGS:
+            return None
+        folder = BookFolder(slug, self.root, self.books_dir)
+        return slug if folder.folder.exists() else None
+
+    def create_book(self, draft_id: str, *, overwrite: bool = False) -> str:
+        """Turn a ready draft into `books/<slug>/` and remove the draft (AC-3.5, AC-3.6).
+
+        With `overwrite=True`, an existing `books/<slug>/` folder is replaced safely."""
         record = self.get(draft_id)
         if record is None:
             raise DraftError(f"unknown draft: {draft_id!r}")
@@ -190,7 +205,7 @@ class DraftStore:
         if slug in RESERVED_SLUGS:
             raise DraftError(f"the slug {slug!r} is reserved by the studio; change the title")
         folder = BookFolder(slug, self.root, self.books_dir)
-        if folder.folder.exists():
+        if folder.folder.exists() and not overwrite:
             raise DraftError(f"a book {slug!r} already exists; the draft is kept")
         metadata = {
             **self._defaults(),
@@ -218,14 +233,25 @@ class DraftStore:
             raise DraftError(problems[0])
         folder.folder.parent.mkdir(parents=True, exist_ok=True)
         staging = folder.folder.parent / f".{slug}.new-{uuid.uuid4().hex[:8]}"
+        backup: Path | None = None
         try:
             (staging / "illustrations").mkdir(parents=True)
             write_atomic(staging / BOOK_FILE, data)
             if blueprint_file.is_file():
                 shutil.copyfile(blueprint_file, staging / BLUEPRINT_FILE)
-            os.replace(staging, folder.folder)  # noqa: PTH105 - one step into place
+            if overwrite and folder.folder.exists():
+                backup = folder.folder.parent / f".{slug}.old-{uuid.uuid4().hex[:8]}"
+                os.replace(folder.folder, backup)  # noqa: PTH105 - move old folder aside first
+            try:
+                os.replace(staging, folder.folder)  # noqa: PTH105 - one step into place
+            except BaseException:
+                if backup is not None and backup.exists() and not folder.folder.exists():
+                    os.replace(backup, folder.folder)  # noqa: PTH105 - restore on failure
+                raise
         finally:
             shutil.rmtree(staging, ignore_errors=True)
+            if backup is not None and folder.folder.exists():
+                shutil.rmtree(backup, ignore_errors=True)
         shutil.rmtree(self.draft_folder(draft_id), ignore_errors=True)
         return slug
 

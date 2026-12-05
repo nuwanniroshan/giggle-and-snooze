@@ -692,6 +692,15 @@ def test_force_rewrites_and_keeps_a_backup(book_root) -> None:  # AC-1.3
     assert load_plan(plan_path(book_root, 2), LIMITS).layers[0].name == "bush"
 
 
+def test_plan_book_passes_cut_feedback_into_prompt(book_root) -> None:
+    fake = FakeCodex()
+    reason = "page 2: williams: mask does not satisfy exclude (624, 573); revise the box or guide points"
+    outcomes = _plan_book(book_root, fake, pages=[2], force=True, feedback=reason)
+    assert outcomes[0].status == "written"
+    assert reason in fake.commands[0][-1]
+    assert "failed layer cutting" in fake.commands[0][-1]
+
+
 def test_stale_plan_is_replanned_without_force_and_keeps_a_backup(book_root) -> None:
     _plan_book(book_root, FakeCodex(), pages=[2])
     before = plan_path(book_root, 2).read_bytes()

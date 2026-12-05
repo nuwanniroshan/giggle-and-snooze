@@ -10,9 +10,11 @@
 <link rel="stylesheet" href="{{ static_url('tokens.css') }}">
 <link rel="stylesheet" href="{{ static_url('base.css') }}">
 <link rel="stylesheet" href="{{ static_url('studio.css') }}">
+<link rel="stylesheet" href="{{ static_url('workspace.css') }}">
 {% block head %}{% endblock %}
 </head>
-<body data-running-job="{{ running.id if running else '' }}">
+<body data-running-job="{{ running.id if running else '' }}"{% if book is defined %} data-book-page="1"{% endif %}>
+{% block app_header %}
 <header class="topbar">
   <div class="container bar">
     <a class="brand" href="/">
@@ -27,12 +29,15 @@
     </nav>
   </div>
 </header>
+{% endblock %}
+{% block app_toolbar %}{% endblock %}
 {% block main %}
 <div class="container">{% include "_running.html" %}</div>
 <main class="container page">
 {% block content %}{% endblock %}
 </main>
 {% endblock %}
+{% block app_scripts %}{% endblock %}
 <script src="{{ static_url('studio.js') }}"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-DEFAULT_STYLE = "pencil-and-brush"
+DEFAULT_STYLE = "angular-cel"
 BRAND = (
     "Original Giggle & Snooze character design: expressive asymmetric poses, rounded bean and "
     "crescent shapes, warm playful faces, a small visual joke and a calm cosy atmosphere. "
@@ -18,6 +18,34 @@ AVOID = [
     "existing franchise characters or imitation of an artist",
 ]
 STYLES = {
+    "angular-cel": {
+        "medium_label": "Angular Graphic Cel",
+        "style_prompt_prefix": (
+            "Original Giggle & Snooze graphic-novel illustration matching the brand style "
+            "reference: sharp geometric, angular linework with straight intersecting edges, "
+            "jagged silhouettes and faceted origami-like scenery. Heavy varying-weight dark ink "
+            "outlines with high-contrast flat cel shading—solid blocks of colour and shadow, no "
+            "soft gradients. Vibrant neon-acid palette of high-saturation violet, magenta, cyan, "
+            "orange, electric teal and deep purple-blue shadows with warm cinematic backlighting. "
+            "Expressive kinetic proportions, huge angular eyes, modern streetwear details and "
+            "spirited urban energy."
+        ),
+        "line": (
+            "Sharp geometric angular linework with heavy, dark, varying-weight comic-book ink "
+            "outlines that make foreground elements pop; jagged hair and faceted shapes, never "
+            "soft rounded cartoons."
+        ),
+        "lighting": (
+            "High-contrast flat cel shading with solid blocks of highlight and deep purple-blue "
+            "shadow, warm cinematic backlighting and vibrant neon-acid saturation; no smooth "
+            "natural gradients."
+        ),
+        "composition": (
+            "Dynamic kinetic poses with caricatured proportions, expressive angular eyes and "
+            "perspective-warped graphic-novel backdrops that turn everyday scenes modern, "
+            "spirited and heroic."
+        ),
+    },
     "pencil-and-brush": {
         "medium_label": "Vibrant Pencil & Brush",
         "style_prompt_prefix": "Original Giggle & Snooze pencil-and-brush illustration: distinctive asymmetric silhouettes, angular faces and varied proportions, warm expressive characters. Define each character by unique face geometry, hair silhouette, wardrobe and a signature detail; preserve these across pages. Confident imperfect graphite and coloured pencil with visible searching strokes, matte gouache and broken dry-brush edges on fresh light paper. Vibrant rich teal, coral, leaf green, copper, lilac, gold and plum adapted to the story; preserve natural skin tones. Avoid interchangeable round bean-shaped characters.",
@@ -134,11 +162,14 @@ def choose_style(used: list[str], *, rng=None) -> str:
 def style_art(style_id: str = DEFAULT_STYLE) -> dict:
     """Fixed rendering rules; each book supplies its own five-colour palette."""
     avoid = list(AVOID)
+    if style_id == "angular-cel":
+        avoid.remove("photorealism, glossy 3D and cinematic lighting")
+        avoid.append("photorealism, glossy 3D, soft rounded cartoons and smooth gradients")
     if style_id in TEXTURED_STYLES:
         avoid.remove("heavy brush texture, grain and crosshatching")
         avoid.append(
             "texture that obscures faces, gestures or story-relevant props"
-            + ("" if style_id == DEFAULT_STYLE else "; crosshatching")
+            + ("" if style_id == "pencil-and-brush" else "; crosshatching")
         )
     if style_id == "retro-cartoon":
         avoid.remove("aged paper, sepia washes and vintage styling")

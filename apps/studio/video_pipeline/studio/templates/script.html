@@ -25,12 +25,10 @@
 </div>
 {% endmacro %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Episode script</h1>
-    <p class="lede">Read every line beside its picture, fix what is wrong, then mark it as reviewed.</p>
-  </div>
-</header>
+<div class="canvas-toolbar">
+  {% if script is not none and script.pages is defined %}<span class="workspace-pill">{{ script.pages|length }} pages</span>{% endif %}
+</div>
+<p class="workspace-intro">Read every line beside its picture, fix what is wrong, then mark it as reviewed.</p>
 {% if script is none %}
 <p class="empty">No episode script yet. <a href="/books/{{ book.slug }}">Generate script</a> first.</p>
 {% elif script.error %}

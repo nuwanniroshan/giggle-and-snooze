@@ -1,23 +1,10 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge, tone_of, animation_controls, job_log %}
+{% from "_macros.html" import badge, tone_of, animation_controls %}
 {% set here = 'animation' %}
 {% block title %}Page {{ row.page_number }} animation: {{ book.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ static_url('animation.css') }}">{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Page {{ row.page_number }}</h1>
-  </div>
-  <nav class="pager" style="margin:0" aria-label="Pages">
-    <a href="/books/{{ book.slug }}/animation">All pages</a>
-    {% if prev %}<a href="/books/{{ book.slug }}/animation/{{ prev }}">Previous: page {{ prev }}</a>{% endif %}
-    {% if next %}<a href="/books/{{ book.slug }}/animation/{{ next }}">Next: page {{ next }}</a>{% endif %}
-  </nav>
-</header>
 <section class="panel">
-  <p class="controls"><span class="muted">Plan</span> <span class="state t-{{ tone_of(row.plan_state) }}{% if row.plan_state in ('stale', 'invalid') %} strong{% endif %}">{{ row.plan_state }}</span>
-     <span class="muted">Cut</span> <span class="state t-{{ tone_of(row.cut_state) }}">{{ row.cut_state }}</span>
-     <span class="muted">Camera</span> <span class="state t-{{ tone_of(camera.state) }}">{{ camera.state }}</span></p>
   {% if row.detail %}<p class="strong">{{ row.detail }}</p>{% endif %}
   {% if row.empty_layers %}<p class="strong">Empty layers (the cut found nothing): {{ row.empty_layers|join(', ') }}</p>{% endif %}
   <div class="controls">
@@ -35,9 +22,6 @@
       {{ animation_controls(book, controls) }}
     </details>
   </div>
-  {% if animation_job %}
-  <div style="margin-top: var(--s-4)">{{ job_log(animation_job, 'Page animation', '') }}</div>
-  {% endif %}
 </section>
 <section class="panel" id="picture">
   <div class="panel-head"><h2>Picture</h2><span class="muted">{{ row.picture }}</span></div>
@@ -52,7 +36,7 @@
   </form>
   <div class="controls">
     <details class="more">
-      <summary>Repaint page</summary>
+      <summary id="repaint">Repaint page</summary>
       <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/repaint" class="inline">
         <label class="check"><input type="checkbox" name="confirm" value="1" required{% if repaint_blocked %} disabled{% endif %}> Replace this picture (one picture of ChatGPT image quota); its plan and layers are made again</label>
         <button class="secondary" type="submit"{% if repaint_blocked %} disabled{% endif %}>Repaint page {{ row.page_number }}</button>
@@ -60,9 +44,6 @@
     </details>
     {% if repaint_blocked %}<span class="reason">{{ repaint_blocked }}</span>{% endif %}
   </div>
-  {% if repaint_job %}
-  <div style="margin-top: var(--s-4)">{{ job_log(repaint_job, 'Picture repaint', '') }}</div>
-  {% endif %}
 </section>
 <section class="panel" id="cleanup">
   <div class="panel-head"><h2>Cleanup</h2>{% if cleanup.state != 'none' %}<span class="state t-{{ 'done' if cleanup.state == 'accepted' else 'attention' }}">{{ 'accepted' if cleanup.state == 'accepted' else 'to review' }}</span>{% endif %}</div>
@@ -86,9 +67,6 @@
     <form method="post" action="/books/{{ book.slug }}/animation/{{ row.page_number }}/cleanup/revert" class="inline"><button class="secondary" type="submit"{% if cleanup_blocked %} disabled{% endif %}>Revert to the .bak</button></form>
   </div>
   {% endif %}
-  {% if cleanup_job %}
-  <div style="margin-top: var(--s-4)">{{ job_log(cleanup_job, 'Artifact cleanup', '') }}</div>
-  {% endif %}
 </section>
 <section class="panel">
   <div class="panel-head"><h2>Preview</h2>{% if row.will_animate %}<span class="state t-done">animated</span>{% else %}<span class="state">still: {{ row.still_reason }}</span>{% endif %}</div>
@@ -99,9 +77,6 @@
     </form>
     {% if preview_blocked %}<span class="reason">{{ preview_blocked }}</span>{% endif %}
   </div>
-  {% if preview_job %}
-  <div style="margin-top: var(--s-4)">{{ job_log(preview_job, 'Page preview', '') }}</div>
-  {% endif %}
   {% if preview_url %}
   <div class="cinema" style="margin-top: var(--s-4)"><video class="preview" controls preload="metadata" poster="{{ picture_url }}" src="{{ preview_url }}"></video></div>
   {% endif %}

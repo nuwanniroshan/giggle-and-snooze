@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -51,7 +52,15 @@ from video_pipeline.studio.jobs import stage_command
 BY = "autopilot"
 TAIL_LINES = 60
 MAX_REASON_LINES = 12
+MAX_CUT_RETRIES_PER_PAGE = 2
 STOPPED_EXIT = 143
+_CUT_PLAN_MARKERS = (
+    "revise the box or guide points",
+    "revise the plan",
+    "remove some include/exclude points",
+    "stale plan",
+)
+_PAGE_NUMBER_RE = re.compile(r"\bpage\s+0*(\d+)\b", re.IGNORECASE)
 STEP_LABELS = {
     "book": "book check",
     "story": "blueprint design and story writing",
@@ -377,6 +386,69 @@ def _failure_reason(label: str, code: int, tail: list[str]) -> str:
     return f"{head}: " + "\n".join(lines)
 
 
+def _cut_plan_failure(
+    tail: list[str], paths: sb.StudioPaths, book: sb.Book
+) -> tuple[int, str] | None:
+    """When layer cutting failed because a page's motion plan (box or guide points) could not be
+    segmented cleanly, return `(page_number, reason)` so autopilot can replan that page."""
+    matching = [
+        line.strip()
+        for line in tail
+        if any(marker in line.lower() for marker in _CUT_PLAN_MARKERS)
+    ]
+    if not matching:
+        return None
+    line = next((m for m in matching if m.lower().startswith("error:")), matching[-1])
+    reason = line[6:].strip() if line.lower().startswith("error:") else line
+    match = _PAGE_NUMBER_RE.search(line)
+    if match is not None:
+        return int(match.group(1)), reason
+    for row in animation_rows(paths, book):
+        if row["plan_state"] == "stale" or (
+            row["plan_state"] == "ok" and row["cut_state"] != "cut"
+        ):
+            return int(row["page_number"]), reason
+    return None
+
+
+def _run_cut_step(
+    paths: sb.StudioPaths, book: sb.Book, run_child: RunChild
+) -> tuple[int, list[str]]:
+    """Run layer cutting, automatically replanning a page when its box or guide points fail SAM."""
+    retries: dict[int, int] = {}
+    while True:
+        code, tail = run_child(stage_command("cut", book, paths))
+        if code == 0:
+            return code, tail
+        failure = _cut_plan_failure(tail, paths, book)
+        if failure is None:
+            return code, tail
+        page_num, reason = failure
+        attempt = retries.get(page_num, 0) + 1
+        if attempt > MAX_CUT_RETRIES_PER_PAGE:
+            return code, tail
+        retries[page_num] = attempt
+        feedback = reason
+        if attempt == MAX_CUT_RETRIES_PER_PAGE:
+            feedback += (
+                " (Final retry: if this subject is hard to isolate cleanly, remove tight guide "
+                "points or simplify the moving layers so layer cutting succeeds.)"
+            )
+        print(
+            f"== autopilot: cut self-heal (page {page_num}, attempt "
+            f"{attempt}/{MAX_CUT_RETRIES_PER_PAGE}) ==  ({reason})",
+            flush=True,
+        )
+        plan_cmd = [
+            *stage_command("plan", book, paths, force=True, page=page_num),
+            "--feedback",
+            feedback,
+        ]
+        plan_code, plan_tail = run_child(plan_cmd)
+        if plan_code != 0:
+            return plan_code, plan_tail
+
+
 def _run_steps(
     paths: sb.StudioPaths,
     slug: str,
@@ -405,7 +477,10 @@ def _run_steps(
         print(f"== autopilot: {step.name} ==  ({why})", flush=True)
         record.save(stage=step.name, reason=None)
         if step.stage is not None:
-            code, tail = run_child(stage_command(step.stage, book, paths))
+            if step.name == "cut":
+                code, tail = _run_cut_step(paths, book, run_child)
+            else:
+                code, tail = run_child(stage_command(step.stage, book, paths))
             if code != 0:
                 return record.fail(step.name, _failure_reason(label, code, tail))
         else:

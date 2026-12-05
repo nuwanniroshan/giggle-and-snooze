@@ -254,19 +254,54 @@ def occlude(masks: list[np.ndarray], zs: list[int]) -> list[np.ndarray]:
     return out
 
 
-def prompt_violations(mask: np.ndarray, layer: Layer) -> list[str]:
-    """Check guide points with a two-pixel tolerance for painted/antialiased edges."""
+def _split_prompt_violations(
+    mask: np.ndarray, layer: Layer
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Return `(failed_includes, failed_excludes)` with a two-pixel edge tolerance."""
     h, w = mask.shape
-    failures = []
-    for name, points, wanted in (
-        ("include", layer.include_points, True),
-        ("exclude", layer.exclude_points, False),
+    failed_inc: list[tuple[int, int]] = []
+    failed_exc: list[tuple[int, int]] = []
+    for points, wanted, bucket in (
+        (layer.include_points, True, failed_inc),
+        (layer.exclude_points, False, failed_exc),
     ):
         for x, y in points:
             patch = mask[max(0, y - 2) : min(h, y + 3), max(0, x - 2) : min(w, x + 3)]
             if not (0 <= x < w and 0 <= y < h) or not patch.size or not np.any(patch == wanted):
-                failures.append(f"{name} ({x}, {y})")
-    return failures
+                bucket.append((x, y))
+    return failed_inc, failed_exc
+
+
+def prompt_violations(mask: np.ndarray, layer: Layer) -> list[str]:
+    """Check guide points with a two-pixel tolerance for painted/antialiased edges."""
+    failed_inc, failed_exc = _split_prompt_violations(mask, layer)
+    return [
+        *(f"include ({x}, {y})" for x, y in failed_inc),
+        *(f"exclude ({x}, {y})" for x, y in failed_exc),
+    ]
+
+
+def _is_minor_guide_outlier(
+    failed_inc: list[tuple[int, int]],
+    failed_exc: list[tuple[int, int]],
+    layer: Layer,
+) -> bool:
+    """Whether violations are isolated marginal outliers on a densely-prompted layer.
+
+    Sparsely-prompted layers or multi-point failures (wrong object, missing major body part,
+    or background leak) must still fail loudly.
+    """
+    total_fail = len(failed_inc) + len(failed_exc)
+    if total_fail == 0:
+        return True
+    total_pts = len(layer.include_points) + len(layer.exclude_points)
+    if total_pts < 5 or total_fail > max(1, total_pts // 10):
+        return False
+    if failed_inc and (len(failed_inc) > 1 or len(layer.include_points) < 5):
+        return False
+    if failed_exc and (len(failed_exc) > 1 or len(layer.exclude_points) < 4):
+        return False
+    return True
 
 
 def select_mask(
@@ -326,6 +361,19 @@ def decode_layer_mask(
         scores = np.concatenate([scores, box_scores])
     best = select_mask(lows, scores, float(post["select_margin"]), layer=layer, size=size)
     mask = upsample_logits(lows[best], size)
+    failed_inc, failed_exc = _split_prompt_violations(mask, layer)
+    if (failed_inc or failed_exc) and _is_minor_guide_outlier(failed_inc, failed_exc, layer):
+        trimmed = layer.model_copy(
+            update={
+                "include_points": [p for p in layer.include_points if p not in set(failed_inc)],
+                "exclude_points": [p for p in layer.exclude_points if p not in set(failed_exc)],
+            }
+        )
+        retry_lows, retry_scores = decode(trimmed)
+        lows = np.concatenate([lows, retry_lows])
+        scores = np.concatenate([scores, retry_scores])
+        best = select_mask(lows, scores, float(post["select_margin"]), layer=trimmed, size=size)
+        mask = upsample_logits(lows[best], size)
     clean = post.get("clean") or {}
     return clean_mask(mask, int(clean.get("close_px", 0)), bool(clean.get("fill_interior_holes")))
 
@@ -586,10 +634,21 @@ def refine_layer_mask(mask: np.ndarray, layer: Layer) -> np.ndarray:
     # Include antialiased contour pixels that SAM often leaves just outside the mask.
     outline = round(min(h, w) / 512)
     refined = dilate(kept, outline) & bounds
-    if failures := prompt_violations(refined, layer):
-        raise SegmenterError(
-            f"{layer.name}: mask does not satisfy {', '.join(failures)}; revise the box or guide points"
-        )
+    failed_inc, failed_exc = _split_prompt_violations(refined, layer)
+    if failed_inc or failed_exc:
+        failures = [
+            *(f"include ({x}, {y})" for x, y in failed_inc),
+            *(f"exclude ({x}, {y})" for x, y in failed_exc),
+        ]
+        if _is_minor_guide_outlier(failed_inc, failed_exc, layer):
+            print(
+                f"warning: {layer.name}: ignoring minor guide outlier ({', '.join(failures)})",
+                file=sys.stderr,
+            )
+        else:
+            raise SegmenterError(
+                f"{layer.name}: mask does not satisfy {', '.join(failures)}; revise the box or guide points"
+            )
     return refined
 
 
@@ -719,9 +778,12 @@ def cut_book(
             if models is None:
                 models = (load_models or load_real_models)(Path(root), models_cfg)
             started = time.perf_counter()
-            result = cut_page(
-                folder, n, page_picture(folder, page), st.plan, models[0], models[1], feather, ids
-            )
+            try:
+                result = cut_page(
+                    folder, n, page_picture(folder, page), st.plan, models[0], models[1], feather, ids
+                )
+            except SegmenterError as exc:
+                raise SegmenterError(f"page {n}: {exc}") from None
             result.detail = f"{time.perf_counter() - started:.1f} s"
         results.append(result)
         log(

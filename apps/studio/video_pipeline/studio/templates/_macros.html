@@ -7,33 +7,82 @@
 {% macro problem_list(items, id=None) -%}
 {% if items %}<ul class="problems"{% if id %} id="problems-{{ id }}"{% endif %}>{% for p in items %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
 {%- endmacro %}
-{% macro book_side(book, here=None, steps=None) -%}
+{% macro studio_icon(name) -%}
+<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+{% if name == 'pipeline' %}
+<circle cx="4" cy="5" r="2"/><circle cx="16" cy="15" r="2"/><circle cx="15" cy="4" r="2"/><path d="M6 5h5a4 4 0 0 1 4 4v4M4 7v7a2 2 0 0 0 2 2h8"/>
+{% elif name == 'library' %}
+<path d="M3 4.5A2.5 2.5 0 0 1 5.5 2H17v15H5.5A2.5 2.5 0 0 1 3 14.5z"/><path d="M3 14.5A2.5 2.5 0 0 1 5.5 12H17M7 5h6"/>
+{% elif name == 'image' %}
+<rect x="2.5" y="3" width="15" height="14" rx="2"/><circle cx="7" cy="7.5" r="1.5"/><path d="m4 15 4-4 3 3 2-2 3 3"/>
+{% elif name == 'people' %}
+<circle cx="7" cy="7" r="3"/><path d="M2 17v-1a5 5 0 0 1 10 0v1zM14 4.5a3 3 0 0 1 0 5.8M15 12a4 4 0 0 1 3 4v1h-3"/>
+{% elif name == 'sound' %}
+<path d="M2 10h2l2-5 3 10 3-8 2 6 2-3h2"/>
+{% elif name == 'channels' %}
+<circle cx="10" cy="10" r="2"/><path d="M6.5 6.5a5 5 0 0 0 0 7M13.5 6.5a5 5 0 0 1 0 7M4 4a8.5 8.5 0 0 0 0 12M16 4a8.5 8.5 0 0 1 0 12"/>
+{% else %}
+<circle cx="10" cy="10" r="3"/><path d="m16.2 12.5 1.2 1-.9 1.6-1.5-.5a6.6 6.6 0 0 1-1.6.9l-.3 1.5h-2l-.4-1.5a6.6 6.6 0 0 1-1.6-.9l-1.5.5-.9-1.6 1.2-1a6.3 6.3 0 0 1 0-1.8l-1.2-1 .9-1.6 1.5.5a6.6 6.6 0 0 1 1.6-.9l.4-1.5h2l.3 1.5a6.6 6.6 0 0 1 1.6.9l1.5-.5.9 1.6-1.2 1a6.3 6.3 0 0 1 0 1.8z"/>
+{% endif %}
+</svg>
+{%- endmacro %}
+{% macro book_side(book, here=None, steps=None, selected_page=None, page_rows=None) -%}
 {% set steps = steps if steps is not none else flow_steps(book) %}
-{% set cover = cover_url(book) %}
-{% set current = steps|selectattr('current')|first %}
 <aside class="book-side">
-  <a class="side-cover" href="/books/{{ book.slug }}" aria-label="{{ book.title }} overview">
-    {% if cover %}<img src="{{ cover }}" alt="" width="640" height="360">{% else %}<span class="cover-blank">{{ book.title }}</span>{% endif %}
-  </a>
-  <a class="side-title" href="/books/{{ book.slug }}">{{ book.title }}</a>
-  <nav class="stage-nav roll" aria-label="Pipeline for {{ book.title }}">
-    <ol>
-    {% for s in steps %}
-      <li class="lane-{{ s.key }}{% if s.current %} is-current{% endif %}">
-        <a href="{{ s.href }}"{% if s.key == here %} aria-current="page"{% endif %}>
-          <span class="dot t-{{ 'home' if s.key == 'book' else s.tone }}" aria-hidden="true"></span>
-          <span class="nav-label">{{ 'Overview' if s.key == 'book' else s.label }}</span>
-          <span class="nav-state">{% if s.note %}{{ s.note }}{% elif s.state %}{{ state_word(s.state)|lower|capitalize }}{% else %}Book and blueprint{% endif %}</span>
+  <div class="dock-title"><span data-panel-title>Pipeline</span><button type="button" class="dock-collapse" data-collapse="left" aria-label="Collapse pipeline panel" title="Collapse panel">‹</button></div>
+  <div class="left-tabs" role="tablist" aria-label="Pipeline or book library">
+    <button type="button" class="active" role="tab" aria-selected="true" data-panel-tab="pipeline">Pipeline</button>
+    <button type="button" role="tab" aria-selected="false" data-panel-tab="books">Books</button>
+  </div>
+  <div class="left-panel" id="left-pipeline" role="tabpanel">
+    <nav class="stage-nav" aria-label="Pipeline for {{ book.title }}">
+      <ol>
+      {% for s in steps %}
+        <li class="lane-{{ s.key }}{% if s.key == here %} is-selected{% endif %}">
+          <a href="{{ s.href }}"{% if s.key == here %} aria-current="page"{% endif %}>
+            <span class="dot t-{{ 'home' if s.key == 'book' else s.tone }}" aria-hidden="true"></span>
+            <span class="nav-label">{{ 'Story' if s.key == 'book' else s.label }}</span>
+            <span class="nav-state">{% if s.note %}{{ s.note }}{% elif s.state %}{{ state_word(s.state)|lower|capitalize }}{% else %}Overview{% endif %}</span>
+            <span class="nav-progress t-{{ s.tone }}" aria-hidden="true"><i></i></span>
+          </a>
+        </li>
+        {% if s.key == 'animation' and selected_page is not none %}
+        <li class="stage-subnav">
+          <nav class="stage-children" aria-label="Animation pages">
+            {% for page in page_rows or [] %}
+            <a class="child-row{% if page.page_number == selected_page %} active{% endif %}" href="/books/{{ book.slug }}/animation/{{ page.page_number }}"{% if page.page_number == selected_page %} aria-current="page"{% endif %}>
+              <span class="child-dot" aria-hidden="true"></span>Page {{ '%02d'|format(page.page_number) }}
+            </a>
+            {% endfor %}
+          </nav>
+        </li>
+        {% endif %}
+      {% endfor %}
+      <li class="lane-publish{% if here in ('youtube', 'facebook') %} is-selected{% endif %}">
+        <a href="/books/{{ book.slug }}#stage-youtube"{% if here in ('youtube', 'facebook') %} aria-current="page"{% endif %}>
+          <span class="dot t-idle" aria-hidden="true"></span><span class="nav-label">Publish</span><span class="nav-state">YouTube · Facebook</span>
         </a>
       </li>
-    {% endfor %}
-    </ol>
-  </nav>
-  {% if current %}<p class="side-next">Next step<strong>{{ current.label }}</strong></p>{% endif %}
+      </ol>
+    </nav>
+  </div>
+  <div class="left-panel" id="left-books" role="tabpanel" hidden>
+    <nav class="library-list" aria-label="Books">
+      {% for item in library_books|default([book]) %}
+      <a class="library-book{% if item.slug == book.slug %} is-selected{% endif %}" href="/books/{{ item.slug }}">
+        {% set thumb = cover_url(item) %}
+        {% if thumb %}<img src="{{ thumb }}" alt="" width="64" height="36">{% else %}<span class="library-cover-placeholder">▧</span>{% endif %}
+        <span><strong>{{ item.title }}</strong><small>{% if item.slug == book.slug %}Open book{% else %}Open project{% endif %}</small></span>
+      </a>
+      {% endfor %}
+    </nav>
+    <a class="library-add" href="/books/new">＋ Add a book</a>
+    <a class="library-all" href="/">View full library →</a>
+  </div>
 </aside>
 {%- endmacro %}
 {% macro book_links(book, here=None) -%}{%- endmacro %}
-{% macro job_log(job, title, empty) -%}
+{% macro job_log(job, title, empty, log_id='log') -%}
 <section class="terminal" aria-label="{{ title }}">
   <div class="terminal-head">
     <span class="title">{{ title }}</span>
@@ -44,7 +93,7 @@
     {% endif %}
   </div>
   {% if job %}
-  <pre class="log" id="log" data-job-id="{{ job.id }}" data-offset="{{ job.offset }}"{% if job.live %} data-live="1"{% endif %}>{{ job.log }}</pre>
+  <pre class="log" id="{{ log_id }}" data-job-id="{{ job.id }}" data-offset="{{ job.offset }}"{% if job.live %} data-live="1"{% endif %}>{{ job.log }}</pre>
   {% else %}
   <pre class="log muted">{{ empty }}</pre>
   {% endif %}

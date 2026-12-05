@@ -11,7 +11,8 @@
     <p class="small muted" style="margin-top: var(--s-2)">{{ draft.idea.age_range }}, at most {{ draft.pages }} pages. State: {{ draft.state }}, attempts: {{ draft.attempts }}.</p>
   </div>
   {% set autopilot_on = draft_autopilot(draft) %}
-  {% if draft.state == "ready" and not autopilot_on %}
+  {% set existing_slug = draft_existing_book(draft) %}
+  {% if draft.state == "ready" and not autopilot_on and not existing_slug %}
   <div class="head-actions">
     <form method="post" action="/drafts/{{ draft.id }}/create"><button class="big" type="submit">Create book</button></form>
   </div>
@@ -21,6 +22,20 @@
 <section class="notice">
   <h2>Nothing was saved</h2>
   {{ problem_list(problems) }}
+</section>
+{% endif %}
+
+{% if draft.state == "ready" and not autopilot_on and existing_slug %}
+<section class="notice stack">
+  <h2>A book named &ldquo;{{ existing_slug }}&rdquo; already exists</h2>
+  <p>Confirm below to replace the existing book with this draft and continue to Autopilot.</p>
+  <form method="post" action="/drafts/{{ draft.id }}/create" class="stack">
+    <label class="check"><input type="checkbox" name="overwrite" value="yes" required> I understand this replaces <a href="/books/{{ existing_slug }}">{{ existing_slug }}</a> and deletes its previous pages, illustrations, and build files</label>
+    <div class="controls">
+      <button class="big" type="submit" name="autopilot" value="1">Override &amp; continue to Autopilot</button>
+      <button class="secondary" type="submit">Override &amp; create book</button>
+    </div>
+  </form>
 </section>
 {% endif %}
 

@@ -291,6 +291,29 @@ def test_create_refused_for_an_existing_book_keeps_the_draft(make_studio):  # AC
     assert DraftStore(s.paths.root).get(second["id"]) is not None
 
 
+def test_create_override_replaces_existing_book_and_starts_autopilot(make_studio):
+    commands = StoryCommands()
+    s = make_studio(commands)
+    first = ready_draft(s)
+    s.client.post(f"/drafts/{first['id']}/create")
+    s.wait()
+    commands.calls.clear()
+
+    second = ready_draft(s)
+    page = s.client.get(f"/drafts/{second['id']}").text
+    assert 'name="overwrite"' in page and "Override &amp; continue to Autopilot" in page
+
+    r = s.client.post(
+        f"/drafts/{second['id']}/create",
+        data={"overwrite": "yes", "autopilot": "1"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/books/the-brave-little-teapot"
+    assert DraftStore(s.paths.root).get(second["id"]) is None
+    assert commands.calls == [sb.AUTOPILOT_STAGE]
+    s.wait()
+
+
 def test_discard_needs_confirmation(make_studio):  # AC-3.8
     s = make_studio()
     draft = DraftStore(s.paths.root).new_draft(idea_payload(), pages=8, author="Test Author")

@@ -129,7 +129,7 @@ def test_request_has_exact_words_art_layout_and_safe_area():  # AC-1.2, AC-1.3
     assert "Reference image 2" not in request
     assert "horizontally and vertically centered" in request
     assert "No subtitle" in request
-    assert "bristle breaks" in request
+    assert "hand-inked lettering" in request
     assert "branding badge or watermark" in request
     assert (
         "at least 12% of the finished cover's width away from the left and right edges" in request

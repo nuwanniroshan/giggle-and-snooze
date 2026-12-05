@@ -38,7 +38,10 @@
   var known = document.body.dataset.runningJob || "";
   if (!known) return;
 
-  var log = document.querySelector("pre.log[data-live]");
+  var logs = document.querySelectorAll("pre.log[data-live]");
+  var log = Array.prototype.find.call(logs, function (candidate) {
+    return candidate.dataset.jobId === known;
+  });
   var offset = log ? parseInt(log.dataset.offset || "0", 10) : 0;
   var dirty = false;  // an edit that a reload would lose
   document.addEventListener("input", function (event) {

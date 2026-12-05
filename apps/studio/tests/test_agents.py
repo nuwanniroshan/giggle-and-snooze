@@ -104,10 +104,12 @@ def test_build_codex_command_allows_only_the_episode_tools():  # AC-6.8
     assert command[command.index("--sandbox") + 1] == "read-only"
     disabled = {command[i + 1] for i, arg in enumerate(command) if arg == "--disable"}
     assert disabled == set(DISABLED_FEATURES)
+    assert {"mcp_lazy_stdio_startup", "tool_search_always_defer_mcp_tools"} <= disabled
     settings = {command[i + 1] for i, arg in enumerate(command) if arg == "-c"}
     assert 'mcp_servers.kiddo.command="/py"' in settings
     assert 'mcp_servers.kiddo.args=["-m", "video_pipeline.mcp_server", "--seed", "7"]' in settings
     assert 'mcp_servers.kiddo.env.PYTHONPATH="/repo"' in settings
+    assert "mcp_servers.kiddo.required=true" in settings
     assert 'mcp_servers.kiddo.default_tools_approval_mode="approve"' in settings
     assert 'web_search="disabled"' in settings
     assert command[command.index("--model") + 1] == "gpt-x"

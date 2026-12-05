@@ -122,7 +122,7 @@ Use only the story tools.
    moments_max, kid_notes); "sound" (ambience: library names, sfx: library names,
    music_direction); "animation" (intensity 0.25-2.0, effects); "rationale".
 2. Keys are lowercase slugs. Follow the selected Giggle & Snooze art preset below exactly.
-   Keep that style consistent within this book, including its covers. Across books, keep the approved pencil-and-brush house style and vary
+   Keep that style consistent within this book, including its covers. Across books, keep the approved angular-cel house style and vary
    mood, distinctive character silhouettes, setting, Q&A and vibrant five-colour palette.
    Repeating a style is required for brand recognition; avoid interchangeable round characters.
 3. Library sounds you may use: {sounds}. Effects you may use: {effects}.

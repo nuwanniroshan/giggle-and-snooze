@@ -39,6 +39,8 @@ DISABLED_FEATURES = (
     "multi_agent",
     "view_image",
     "sleep_tool",
+    "mcp_lazy_stdio_startup",
+    "tool_search_always_defer_mcp_tools",
 )
 INSTALL_HINT = (
     "install the ChatGPT desktop app (it includes Codex) or set "
@@ -185,6 +187,7 @@ def build_codex_command(
         f"{key}.command={json.dumps(server_command)}",
         f"{key}.args={json.dumps(server_args)}",
         *(f"{key}.env.{name}={json.dumps(value)}" for name, value in server_env.items()),
+        f"{key}.required=true",
         f"{key}.startup_timeout_sec=60",
         f'{key}.default_tools_approval_mode="approve"',
         'web_search="disabled"',

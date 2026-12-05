@@ -211,8 +211,8 @@ def cover_request(book: dict, art: dict | None, stem: str, settings: CoverSettin
     if stem == "cover_front":
         layout_rules = [
             "Place only the exact book title in the middle of the frame, horizontally and vertically centered as a balanced multiline block. No subtitle or other text.",
-            "Large highly legible hand-painted brush lettering with imperfect edges, visible bristle breaks and light pencil strokes, matching the illustration. Keep characters and props clear of the title.",
-            "Frame the central title with distinctive characters and sparse scenery; use vibrant local colours and fresh paper breathing room.",
+            "Large highly legible bold geometric hand-inked lettering with heavy dark outlines and high-contrast flat cel-shaded highlights matching the illustration. Keep characters and props clear of the title.",
+            "Frame the central title with expressive angular characters and dynamic graphic scenery; use vibrant high-contrast colours with clear breathing room around the title.",
         ]
     rules = [f"- {rule}" for rule in layout_rules] + [_logo_rule(settings)]
     parts.append("Cover layout, like a real published picture book cover:\n" + "\n".join(rules))
@@ -223,13 +223,35 @@ def cover_request(book: dict, art: dict | None, stem: str, settings: CoverSettin
 
 
 def build_cover_command(
-    binary: Path, request: str, logo: Path, reference: Path | None
+    binary: Path,
+    request: str,
+    logo: Path,
+    reference: Path | None,
+    *,
+    style_reference: Path | None = None,
 ) -> list[str]:
-    """Paint a cover with only the story page attached; logo is a legacy unused argument."""
+    """Paint a cover with the story page (and optional brand style reference) attached; logo is a
+    legacy unused argument."""
     command = [str(binary), *image_codex_flags()]
+    style_note = ""
+    if style_reference is not None:
+        command += ["-i", str(style_reference)]
+        if reference is not None:
+            style_note = (
+                "\n\nUse the first attached image strictly as the visual art-style reference "
+                "(geometric angular linework, heavy dark ink outlines, high-contrast flat cel "
+                "shading, vibrant neon-acid palette); do not copy its characters or scene. "
+                "Use the second attached image for this book's exact characters."
+            )
+        else:
+            style_note = (
+                "\n\nUse the attached image strictly as the visual art-style reference "
+                "(geometric angular linework, heavy dark ink outlines, high-contrast flat cel "
+                "shading, vibrant neon-acid palette); do not copy its characters or scene."
+            )
     if reference is not None:
         command += ["-i", str(reference)]
-    return [*command, "--", f"{PAINT_TASK}\n\n{request}"]
+    return [*command, "--", f"{PAINT_TASK}{style_note}\n\n{request}"]
 
 
 # --- Trimming (FR-3) ---------------------------------------------------------------------------

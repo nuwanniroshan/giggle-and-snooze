@@ -1,18 +1,13 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge, tone_of, animation_controls, job_log %}
+{% from "_macros.html" import badge, tone_of, animation_controls %}
 {% set here = 'animation' %}
 {% block title %}Animation: {{ book.title }}{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Moving pictures</h1>
-    <p class="lede">{{ summary }}.</p>
-  </div>
-</header>
-<section class="panel">
-  <p class="muted small">Plan pictures focuses movement on characters and substantial scenery. It keeps current plans that pass the checks and revisits plans where only tiny details move. Cut layers prepares the selected subjects for animation; Ground camera aims the camera at each Q&A subject and places captions.</p>
-  <div style="margin-top: var(--s-4)">{{ animation_controls(book, controls) }}</div>
-</section>
+<div class="canvas-toolbar">
+  <span class="workspace-pill">{{ rows|length }} pages</span>
+  <span class="head-spacer"></span>{{ animation_controls(book, controls) }}
+</div>
+<p class="workspace-intro">Plan and cut the layers for each page, then ground the camera on its Q&amp;A subject.</p>
 {% if rows %}
 <ul class="pages-grid">
   {% for r in rows %}
@@ -36,5 +31,4 @@
 {% else %}
 <p class="empty">This book has no readable pages.</p>
 {% endif %}
-{{ job_log(job, 'Last animation run', 'Plan pictures, Cut layers or a page preview has not run for this book in the studio yet.') }}
 {% endblock %}

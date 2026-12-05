@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Studio redesign · low-fi wireframe</title>
+<style>
+/* LOW-FIDELITY: greys only, no brand, boxes + labels. Layout & IA are what matter here. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#2a2a2a;--panel:#333;--panel2:#3b3b3b;--line:#4a4a4a;--txt:#ddd;--mute:#999;--hi:#fff;
+  --done:#bbb;--run:#fff;--warn:#ccc;--fail:#888}
+html,body{height:100%;background:var(--bg);color:var(--txt);font:12px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:3px 8px;cursor:pointer}
+button:hover{border-color:#777}
+button.primary{background:#ddd;color:#222;border-color:#ddd}
+.mono{font-family:Consolas,monospace}
+.mute{color:var(--mute)}
+.ph{border:1px dashed #666;display:flex;align-items:center;justify-content:center;color:#777;position:relative;
+  background:repeating-linear-gradient(45deg,transparent 0 8px,rgba(255,255,255,.03) 8px 16px)}
+.note{position:absolute;background:#ffe98a;color:#333;font:11px/1.3 "Comic Sans MS","Segoe Print",cursive;padding:4px 7px;
+  border-radius:2px;box-shadow:2px 2px 0 rgba(0,0,0,.4);z-index:50;max-width:210px;pointer-events:none}
+body.hide-notes .note{display:none}
+
+/* ===== App frame grid ===== */
+.app{display:grid;height:100vh;
+  grid-template-rows:28px 36px 1fr var(--bottom,190px) 22px;
+  grid-template-columns:48px 250px 1fr 290px;
+  grid-template-areas:
+   "menu menu menu menu"
+   "tool tool tool tool"
+   "rail left center right"
+   "rail bottom bottom right"
+   "status status status status"}
+.menu{grid-area:menu;display:flex;align-items:center;gap:14px;padding:0 10px;background:#1f1f1f;border-bottom:1px solid #111}
+.menu .logo{width:18px;height:18px;border:1px solid #777;border-radius:4px}
+.menu span{color:#bbb}
+.menu .right{margin-left:auto;display:flex;gap:10px;align-items:center}
+.tool{grid-area:tool;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel);border-bottom:1px solid #222}
+.tool .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:3px 0 0 3px}.seg button:last-child{border-radius:0 3px 3px 0}
+.seg button.on{background:#555;color:#fff}
+
+.rail{grid-area:rail;background:#252525;border-right:1px solid #1a1a1a;display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:4px}
+.rail button{width:36px;height:36px;border:none;background:none;color:#888;font-size:16px}
+.rail button.on{background:#444;color:#fff;border-radius:4px}
+.rail .spacer{flex:1}
+
+.dock{background:var(--panel);display:flex;flex-direction:column;min-height:0;min-width:0}
+.dock-h{display:flex;align-items:center;height:26px;background:#2e2e2e;border-bottom:1px solid #222;padding:0 4px;gap:2px;flex:none}
+.dock-h .tab{padding:4px 10px;color:var(--mute);cursor:pointer;border-radius:3px 3px 0 0}
+.dock-h .tab.on{color:#fff;background:var(--panel)}
+.dock-h .grow{flex:1}
+.dock-b{flex:1;overflow:auto;min-height:0}
+.left{grid-area:left;border-right:1px solid #222}
+.right{grid-area:right;border-left:1px solid #222}
+.bottom{grid-area:bottom;border-top:1px solid #222}
+.center{grid-area:center;background:#262626;display:flex;flex-direction:column;min-width:0;min-height:0}
+.status{grid-area:status;display:flex;align-items:center;gap:14px;padding:0 10px;background:#1f1f1f;border-top:1px solid #111;color:#aaa;font-size:11px}
+.status .bar{width:140px;height:6px;background:#444;border-radius:3px;overflow:hidden}
+.status .bar i{display:block;height:100%;background:#ddd;width:58%}
+.status .right{margin-left:auto;display:flex;gap:14px}
+
+/* ===== Left: pipeline as "layers" ===== */
+.sect{padding:6px 8px 4px;color:var(--mute);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+.layer{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid #2c2c2c;cursor:pointer}
+.layer:hover{background:#3a3a3a}
+.layer.sel{background:#4a4a4a}
+.layer .ic{width:14px;height:14px;border-radius:50%;border:2px solid #888;flex:none;display:flex;align-items:center;justify-content:center;font-size:9px}
+.ic.done{background:#bbb;border-color:#bbb;color:#222}
+.ic.run{border-color:#fff;border-top-color:transparent;animation:spin 1s linear infinite}
+.ic.warn{border-color:#ccc;border-style:dashed}
+.ic.fail{border-color:#888;background:repeating-linear-gradient(45deg,#888 0 2px,transparent 2px 4px)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.layer .nm{flex:1}
+.layer .st{color:var(--mute);font-size:11px}
+.layer .mini{height:3px;background:#444;border-radius:2px;margin-top:3px;overflow:hidden}
+.layer .mini i{display:block;height:100%;background:#ccc}
+.layer .eye{color:#777;font-size:11px}
+.sub{padding-left:30px}
+.sub .layer{padding:4px 8px;font-size:11px}
+.thumbsq{width:22px;height:16px;border:1px solid #666;flex:none}
+
+/* ===== Center ===== */
+.flow{flex:none;display:flex;align-items:center;gap:0;padding:10px 14px;background:#2b2b2b;border-bottom:1px solid #222;overflow-x:auto}
+.node{flex:none;min-width:96px;border:1px solid #555;border-radius:4px;padding:6px 8px;background:#333;cursor:pointer}
+.node.sel{border-color:#fff;box-shadow:0 0 0 1px #fff}
+.node .t{display:flex;gap:6px;align-items:center;font-weight:600}
+.node .s{color:var(--mute);font-size:10px;margin-top:2px}
+.node .pb{height:3px;background:#444;margin-top:5px;border-radius:2px;overflow:hidden}.node .pb i{display:block;height:100%;background:#ccc}
+.wire{flex:none;width:22px;height:1px;background:#666;position:relative}
+.wire:after{content:"";position:absolute;right:0;top:-3px;border:3px solid transparent;border-left-color:#666}
+.canvas-h{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid #222;background:#2a2a2a}
+.canvas-h h2{font-size:13px;font-weight:600}
+.canvas-h .grow{flex:1}
+.canvas{flex:1;overflow:auto;padding:16px;position:relative}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{border:1px solid #555;border-radius:3px;background:#303030;cursor:pointer}
+.card.sel{outline:2px solid #fff}
+.card .ph{height:90px;border:none;border-bottom:1px dashed #555}
+.card .cap{display:flex;justify-content:space-between;padding:4px 6px;font-size:11px}
+.row{display:flex;gap:12px}
+.col{display:flex;flex-direction:column;gap:12px}
+.box{border:1px solid #4a4a4a;border-radius:3px;background:#2f2f2f;padding:10px}
+.box h3{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;font-weight:600}
+.kpi{font-size:22px;font-weight:300}
+.line{height:8px;background:#444;border-radius:2px;margin:6px 0}
+.track{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.track .lbl{width:90px;color:var(--mute);font-size:11px}
+.track .lane{flex:1;height:30px;border:1px solid #444;background:#2b2b2b;position:relative}
+.clip{position:absolute;top:3px;bottom:3px;background:#555;border:1px solid #777;border-radius:2px;font-size:10px;padding:2px 4px;color:#ddd;overflow:hidden}
+.playhead{position:absolute;top:-4px;bottom:-4px;width:1px;background:#fff;left:38%}
+.script-line{display:flex;gap:10px;padding:6px 8px;border-bottom:1px solid #383838}
+.script-line .who{width:80px;color:var(--mute)}
+.script-line .txt{flex:1}
+.chip{font-size:10px;border:1px solid #666;border-radius:9px;padding:0 6px;color:#aaa}
+
+/* ===== Right: inspector ===== */
+.insp{padding:10px;display:flex;flex-direction:column;gap:12px}
+.field label{display:block;color:var(--mute);font-size:11px;margin-bottom:3px}
+.field .in{height:24px;border:1px solid #555;background:#2a2a2a;border-radius:3px;padding:3px 6px;color:#aaa}
+.field .ta{height:60px}
+.acc{border-top:1px solid #444;padding-top:8px}
+.acc>b{display:block;font-size:11px;margin-bottom:6px}
+.kv{display:flex;justify-content:space-between;color:#aaa;padding:2px 0}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.hist div{padding:3px 0;color:#aaa;border-bottom:1px dotted #444;font-size:11px}
+
+/* ===== Bottom: logs / jobs / problems ===== */
+.log{padding:6px 10px;font:11px/1.55 Consolas,monospace;color:#bbb;white-space:pre}
+.log .t{color:#777}.log .w{color:#eee;text-decoration:underline dotted}.log .e{color:#fff;font-weight:bold}
+.jobs{width:100%;border-collapse:collapse;font-size:11px}
+.jobs th,.jobs td{text-align:left;padding:4px 10px;border-bottom:1px solid #3a3a3a}
+.jobs th{color:var(--mute);font-weight:normal}
+.pbar{width:120px;height:5px;background:#444;border-radius:3px;overflow:hidden;display:inline-block;vertical-align:middle}
+.pbar i{display:block;height:100%;background:#ccc}
+.filter{display:flex;gap:6px;padding:4px 8px;border-bottom:1px solid #2c2c2c}
+.view{display:none}.view.on{display:block}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ============ MENU BAR ============ -->
+  <div class="menu">
+    <div class="logo"></div>
+    <b>G&amp;S Studio</b>
+    <span>File</span><span>Edit</span><span>Book</span><span>Run</span><span>View</span><span>Window</span><span>Help</span>
+    <div class="right">
+      <span class="mute">⌘K Command palette…</span>
+      <button onclick="document.body.classList.toggle('hide-notes')">Toggle notes</button>
+    </div>
+  </div>
+
+  <!-- ============ TOOLBAR ============ -->
+  <div class="tool">
+    <button>📕 The Sleepy Owl ▾</button>
+    <span class="mute">12 pages · Watercolor · v3</span>
+    <div class="sep"></div>
+    <button class="primary">▶ Run step</button>
+    <button>⏩ Autopilot</button>
+    <button>■ Stop</button>
+    <div class="sep"></div>
+    <div class="seg"><button class="on">Pipeline</button><button>Pages</button><button>Timeline</button></div>
+    <div class="sep"></div>
+    <button>↶</button><button>↷</button>
+    <div style="flex:1"></div>
+    <span class="mute">Workspace:</span>
+    <div class="seg"><button class="on">Produce</button><button>Review</button><button>Publish</button></div>
+  </div>
+
+  <!-- ============ ICON RAIL ============ -->
+  <div class="rail">
+    <button class="on" title="Pipeline">⛓</button>
+    <button title="Library">📚</button>
+    <button title="Assets">🖼</button>
+    <button title="Cast">👥</button>
+    <button title="Sounds">♪</button>
+    <button title="Channels">📡</button>
+    <div class="spacer"></div>
+    <button title="Settings">⚙</button>
+  </div>
+
+  <!-- ============ LEFT DOCK: pipeline layers ============ -->
+  <div class="dock left">
+    <div class="dock-h"><span class="tab on">Pipeline</span><span class="tab">Books</span><span class="grow"></span><span class="mute">⋯</span></div>
+    <div class="dock-b" id="layers"></div>
+  </div>
+
+  <!-- ============ CENTER ============ -->
+  <div class="center">
+    <!-- always-visible pipeline map -->
+    <div class="flow" id="flow"></div>
+    <div class="canvas-h">
+      <h2 id="ctitle">Pictures</h2>
+      <span class="chip" id="cstate">running</span>
+      <span class="grow"></span>
+      <span class="mute">Zoom</span><button>−</button><span>100%</span><button>+</button>
+      <div class="seg"><button class="on">▦</button><button>☰</button></div>
+    </div>
+    <div class="canvas" id="canvas"></div>
+  </div>
+
+  <!-- ============ RIGHT DOCK: inspector ============ -->
+  <div class="dock right">
+    <div class="dock-h"><span class="tab on">Inspector</span><span class="tab">Stage settings</span><span class="tab">History</span></div>
+    <div class="dock-b" id="insp"></div>
+  </div>
+
+  <!-- ============ BOTTOM DOCK ============ -->
+  <div class="dock bottom">
+    <div class="dock-h" id="btabs">
+      <span class="tab on" data-v="logs">Logs</span>
+      <span class="tab" data-v="jobs">Jobs (1 running · 3 queued)</span>
+      <span class="tab" data-v="problems">Problems (2)</span>
+      <span class="tab" data-v="files">Output files</span>
+      <span class="grow"></span>
+      <span class="mute">Follow ⤓ · Filter: all stages ▾ · Clear · ⌃</span>
+    </div>
+    <div class="dock-b">
+      <div class="view on" id="v-logs"><div class="log" id="log"></div></div>
+      <div class="view" id="v-jobs">
+        <table class="jobs">
+          <tr><th>Stage</th><th>Book</th><th>State</th><th>Progress</th><th>Elapsed</th><th>ETA</th><th></th></tr>
+          <tr><td>Voices</td><td>The Sleepy Owl</td><td>● running</td><td><span class="pbar"><i style="width:58%"></i></span> 7/12</td><td>02:13</td><td>~1:40</td><td><button>Stop</button></td></tr>
+          <tr><td>Animation · cut layers</td><td>The Sleepy Owl</td><td>○ queued</td><td><span class="pbar"><i style="width:0"></i></span></td><td>—</td><td>—</td><td><button>✕</button></td></tr>
+          <tr><td>Video render</td><td>The Sleepy Owl</td><td>○ queued</td><td><span class="pbar"><i style="width:0"></i></span></td><td>—</td><td>—</td><td><button>✕</button></td></tr>
+          <tr><td>Editions</td><td>The Sleepy Owl</td><td>○ queued</td><td><span class="pbar"><i style="width:0"></i></span></td><td>—</td><td>—</td><td><button>✕</button></td></tr>
+          <tr class="mute"><td>Pictures · repaint p.4</td><td>The Sleepy Owl</td><td>✓ done</td><td><span class="pbar"><i style="width:100%"></i></span></td><td>00:48</td><td></td><td><button>Log</button></td></tr>
+        </table>
+      </div>
+      <div class="view" id="v-problems"><div class="log">⚠  Script   p.6 line 3   Uses disallowed term "scary" → <u>Open line</u>
+⚠  Pictures p.9          Character drift: owl wing colour differs from cast sheet → <u>Open page</u></div></div>
+      <div class="view" id="v-files"><div class="log">books/the-sleepy-owl/illustration/page_01.png … page_12.png   12 files   38.2 MB
+books/the-sleepy-owl/audio/voices/                                  7 files    4.1 MB
+books/the-sleepy-owl/video/                                         —  not yet rendered</div></div>
+    </div>
+  </div>
+
+  <!-- ============ STATUS BAR ============ -->
+  <div class="status">
+    <span>● Voices — page 7 of 12</span>
+    <span class="bar"><i></i></span><span>58%</span>
+    <span>02:13 elapsed · ~1:40 left</span>
+    <span>Autopilot: on (3 stages queued)</span>
+    <div class="right"><span>Books dir: D:\Books</span><span>LLM: ok</span><span>TTS: ok</span><span>v0.9</span></div>
+  </div>
+</div>
+
+<!-- sticky notes explaining the wireframe -->
+<div class="note" style="left:310px;top:120px">LEFT = pipeline like Photoshop "Layers". Every stage + sub-items (pages) with status, progress & quick visibility.</div>
+<div class="note" style="left:640px;top:72px">Pipeline map is ALWAYS visible. Click a node = jump to that stage's workspace.</div>
+<div class="note" style="right:20px;top:110px">RIGHT = Inspector (Figma-style). Shows properties + actions for whatever is selected.</div>
+<div class="note" style="left:420px;bottom:200px">BOTTOM = Logs / Jobs queue / Problems / Files — like an IDE console. Collapsible.</div>
+<div class="note" style="left:160px;bottom:28px">Status bar: current job + overall progress, always on screen.</div>
+
+<script>
+const S=[
+ {k:'story',n:'Story',s:'done',p:100,note:'Idea → draft → blueprint',subs:['Idea','Draft text','Blueprint','Style bible']},
+ {k:'pictures',n:'Pictures',s:'done',p:100,note:'12/12 painted',subs:Array.from({length:12},(_,i)=>'Page '+(i+1)).concat(['Cover'])},
+ {k:'script',n:'Script',s:'warn',p:100,note:'needs review',subs:['Narration','Dialogue','Feelings']},
+ {k:'voices',n:'Voices',s:'run',p:58,note:'7/12 pages',subs:['Narrator','Owl','Mouse','SFX']},
+ {k:'animation',n:'Animation',s:'idle',p:0,note:'0/12 cut',subs:['Layer cuts','Motion plans','Camera']},
+ {k:'video',n:'Video',s:'idle',p:0,note:'not started',subs:['Preview','Final render']},
+ {k:'editions',n:'Editions',s:'idle',p:0,note:'not started',subs:['EPUB','PDF','Web reader']},
+ {k:'publish',n:'Publish',s:'idle',p:0,note:'YouTube · Facebook',subs:['YouTube','Facebook']},
+];
+let sel='voices';
+const ic=s=>`<span class="ic ${s}">${s=='done'?'✓':''}</span>`;
+function render(){
+  // layers
+  document.getElementById('layers').innerHTML=
+   `<div class="sect">Book pipeline · 4 of 8 done</div>`+
+   S.map(x=>`<div class="layer ${x.k==sel?'sel':''}" onclick="pick('${x.k}')">${ic(x.s)}
+      <div class="nm">${x.n}<div class="mini"><i style="width:${x.p}%"></i></div></div>
+      <span class="st">${x.note}</span><span class="eye">▸</span></div>`+
+     (x.k==sel?`<div class="sub">${x.subs.map((t,i)=>`<div class="layer">${x.k=='pictures'?'<span class="thumbsq"></span>':ic(x.k=='voices'?(i<2?'done':i==2?'run':'idle'):x.s)}<span class="nm">${t}</span></div>`).join('')}</div>`:'')
+   ).join('')+
+   `<div class="sect" style="margin-top:10px">Autopilot</div>
+    <div style="padding:6px 8px" class="mute">Runs every unfinished stage in order.<br><br><button>⏩ Run autopilot</button></div>`;
+  // flow map
+  document.getElementById('flow').innerHTML=S.map((x,i)=>
+    (i?'<div class="wire"></div>':'')+
+    `<div class="node ${x.k==sel?'sel':''}" onclick="pick('${x.k}')"><div class="t">${ic(x.s)}${x.n}</div>
+     <div class="s">${x.note}</div><div class="pb"><i style="width:${x.p}%"></i></div></div>`).join('');
+  const cur=S.find(x=>x.k==sel);
+  document.getElementById('ctitle').textContent=cur.n+' workspace';
+  document.getElementById('cstate').textContent={done:'done',run:'running',warn:'needs review',idle:'not started'}[cur.s];
+  document.getElementById('canvas').innerHTML=(W[sel]||W.generic)(cur);
+  document.getElementById('insp').innerHTML=(I[sel]||I.generic)(cur);
+}
+function pick(k){sel=k;render()}
+
+const pages=(cap)=>`<div class="grid">${Array.from({length:12},(_,i)=>`<div class="card ${i==3?'sel':''}"><div class="ph">page ${i+1}</div><div class="cap"><span>p.${i+1}</span><span class="mute">${cap(i)}</span></div></div>`).join('')}</div>`;
+const W={
+ story:()=>`<div class="row"><div class="box" style="flex:1"><h3>Draft text</h3>${'<div class="line"></div>'.repeat(14)}</div>
+   <div class="col" style="width:300px"><div class="box"><h3>Blueprint</h3><div class="ph" style="height:120px">page-by-page beats</div></div><div class="box"><h3>Style bible</h3><div class="ph" style="height:90px">palette / refs</div></div></div></div>`,
+ pictures:()=>pages(i=>i==8?'⚠ drift':'✓'),
+ script:()=>`<div class="row"><div style="width:160px" class="col">${Array.from({length:12},(_,i)=>`<div class="card ${i==5?'sel':''}"><div class="ph" style="height:50px">p.${i+1}</div></div>`).join('')}</div>
+   <div class="box" style="flex:1"><h3>Page 6 · lines</h3>${['Narrator','Owl','Mouse','Narrator','Owl'].map((w,i)=>`<div class="script-line"><span class="who">${w}</span><span class="txt"><div class="line" style="width:${60+i*7}%"></div></span><span class="chip">${['calm','sleepy','giggly','soft','yawn'][i]}</span></div>`).join('')}
+   <div style="margin-top:10px" class="btns"><button>Save</button><button>Mark reviewed ✓</button></div></div></div>`,
+ voices:()=>`<div class="box" style="margin-bottom:12px"><h3>Page 7 · preview</h3><div class="ph" style="height:150px">page image + karaoke text highlight</div>
+   <div class="btns" style="margin-top:8px"><button>⏮</button><button>▶</button><button>⏭</button><span class="mute" style="margin-left:8px">00:42 / 01:10</span></div></div>
+   <div class="box"><h3>Tracks</h3>${['Narrator','Owl','Mouse','SFX','Music'].map((t,j)=>`<div class="track"><span class="lbl">${t}</span><div class="lane">${[0,1,2,3].map(k=>`<div class="clip" style="left:${k*24+j*3}%;width:${8+j*2}%">p${k*3+j+1}</div>`).join('')}${j==0?'<div class="playhead"></div>':''}</div></div>`).join('')}</div>`,
+ animation:()=>pages(()=>'not cut'),
+ video:()=>`<div class="ph" style="height:300px;margin-bottom:12px">video player</div>
+   <div class="box"><h3>Timeline</h3>${['Pages','Voice','SFX','Music'].map(t=>`<div class="track"><span class="lbl">${t}</span><div class="lane"></div></div>`).join('')}</div>`,
+ editions:()=>`<div class="row">${['EPUB','PDF print','Web reader'].map(t=>`<div class="box" style="flex:1"><h3>${t}</h3><div class="ph" style="height:180px">${t} preview</div><div class="btns" style="margin-top:8px"><button>Build</button><button>Open</button></div></div>`).join('')}</div>`,
+ publish:()=>`<div class="row">${['YouTube','Facebook'].map(t=>`<div class="box" style="flex:1"><h3>${t}</h3><div class="ph" style="height:120px">thumbnail</div><div class="field" style="margin-top:8px"><label>Title</label><div class="in"></div></div><div class="field"><label>Description</label><div class="in ta"></div></div><div class="btns" style="margin-top:8px"><button>Generate text</button><button class="primary">Upload</button></div></div>`).join('')}</div>`,
+};
+const I={
+ generic:c=>`<div class="insp"><div><b>${c.n}</b><div class="mute">${c.note}</div></div>
+   <div class="btns"><button class="primary">▶ Run ${c.n}</button><button>Re-run</button></div>
+   <div class="acc"><b>Selection</b><div class="kv"><span>Item</span><span>Page 4</span></div><div class="kv"><span>Size</span><span>2048×1152</span></div><div class="kv"><span>Updated</span><span>2 min ago</span></div></div>
+   <div class="acc"><b>Actions</b><div class="btns"><button>Repaint</button><button>Clean up</button><button>Edit prompt</button><button>Reveal file</button></div></div>
+   <div class="acc"><b>Prompt</b><div class="field"><div class="in ta"></div></div></div>
+   <div class="acc hist"><b>History</b><div>v3 · repaint · 12:40</div><div>v2 · cleanup · 12:31</div><div>v1 · paint · 11:58</div></div></div>`,
+ voices:c=>`<div class="insp"><div><b>Voices</b><div class="mute">Running · page 7 of 12</div><div class="mini" style="height:4px;background:#444;margin-top:6px"><i style="display:block;height:100%;width:58%;background:#ccc"></i></div></div>
+   <div class="btns"><button>■ Stop</button><button>Re-synthesize page</button></div>
+   <div class="acc"><b>Selected line</b><div class="kv"><span>Speaker</span><span>Owl</span></div><div class="kv"><span>Voice</span><span>warm-elder ▾</span></div><div class="kv"><span>Feeling</span><span>sleepy ▾</span></div><div class="kv"><span>Duration</span><span>3.4 s</span></div></div>
+   <div class="acc"><b>Audio checks</b><div class="kv"><span>Loudness</span><span>✓ −16 LUFS</span></div><div class="kv"><span>Clipping</span><span>✓ none</span></div><div class="kv"><span>Silence gaps</span><span>⚠ p.3</span></div></div>
+   <div class="acc"><b>Gate</b><div class="btns"><button>Approve audio ✓</button></div><div class="mute" style="margin-top:4px">Needed before video render</div></div></div>`,
+};
+
+// fake streaming log
+const L=[
+ ['12:41:02','INFO ','voices    synthesizing page 7 · line 1/5 (Narrator)'],
+ ['12:41:05','INFO ','voices    page 7 · line 2/5 (Owl · sleepy)'],
+ ['12:41:06','WARN ','voices    retry 1/3 · TTS timeout','w'],
+ ['12:41:09','INFO ','voices    page 7 · line 3/5 (Mouse · giggly)'],
+ ['12:41:12','INFO ','checks    loudness −16.2 LUFS ✓'],
+ ['12:41:14','INFO ','voices    page 7 · line 4/5 (Narrator)'],
+];
+const lg=document.getElementById('log');let li=0;
+lg.innerHTML=['<span class="t">12:38:11</span> INFO  autopilot started · 5 stages remaining','<span class="t">12:38:12</span> INFO  pictures  skipped (up to date)','<span class="t">12:38:12</span> INFO  script    needs review → auto-mark reviewed','<span class="t">12:38:13</span> INFO  voices    start · 12 pages · 54 lines'].join('\n')+'\n';
+setInterval(()=>{const l=L[li++%L.length];lg.innerHTML+=`<span class="t">${l[0]}</span> <span class="${l[3]||''}">${l[1]} ${l[2]}</span>\n`;lg.parentElement.parentElement.scrollTop=1e9},1400);
+
+document.querySelectorAll('#btabs .tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('#btabs .tab').forEach(x=>x.classList.toggle('on',x==t));
+  document.querySelectorAll('.bottom .view').forEach(v=>v.classList.toggle('on',v.id=='v-'+t.dataset.v));
+});
+render();
+</script>
+</body>
+</html>

@@ -1,11 +1,137 @@
 {% extends "base.html" %}
-{% from "_macros.html" import book_side %}
+{% from "_macros.html" import book_side, job_log, studio_icon %}
+{% set pipeline_steps = steps if steps is defined and steps is not none else flow_steps(book) %}
+{% set next_step = pipeline_steps|selectattr('current')|first %}
+{% set activity_job = activity_job if activity_job is defined else none %}
+
+{% block title %}{{ book.title }}{% endblock %}
+{% block app_header %}
+<header class="studio-menu-bar">
+  <a class="studio-wordmark" href="/" aria-label="Giggle &amp; Snooze Studio home">
+    <img src="{{ static_url('logo.png') }}" alt="" width="28" height="28">
+    <strong>Giggle &amp; Snooze <span>Studio</span></strong>
+  </a>
+  <span class="studio-menu-context">Local book production</span>
+</header>
+{% endblock %}
+{% block app_toolbar %}
+<nav class="studio-toolbar" aria-label="Book workspace controls">
+  <a class="studio-book-select" href="/">
+    <span class="book-cover-empty" aria-hidden="true">{{ studio_icon('library') }}</span>
+    <span><strong>{{ book.title }}</strong><small>Open book library</small></span><span class="chevron" aria-hidden="true">⌄</span>
+  </a>
+  <span class="toolbar-separator" aria-hidden="true"></span>
+  <a class="studio-action primary" href="{{ next_step.href if next_step else '/books/' ~ book.slug }}">Open next step <span aria-hidden="true">→</span></a>
+  <a class="studio-action secondary" href="/books/{{ book.slug }}#autopilot">Autopilot</a>
+  {% if running %}<form method="post" action="/jobs/stop" class="inline"><button class="studio-action stop" type="submit">Stop</button></form>
+  {% else %}<button class="studio-action stop" type="button" disabled>Stop</button>{% endif %}
+  <span class="toolbar-grow"></span>
+  <button type="button" class="panel-toggle" data-toggle-panel="left" aria-controls="left-pipeline left-books" aria-expanded="true" aria-label="Toggle pipeline panel" title="Toggle pipeline panel">{{ studio_icon('pipeline') }}</button>
+  <button type="button" class="panel-toggle" data-toggle-panel="inspector" aria-label="Toggle inspector" title="Toggle inspector">{{ studio_icon('image') }}</button>
+</nav>
+{% endblock %}
+
 {% block main %}
-<div class="container">{% include "_running.html" %}</div>
-<div class="container shell">
-  {{ book_side(book, here, steps|default(none)) }}
-  <main class="book-main">
-  {% block content %}{% endblock %}
-  </main>
-</div>
+<main class="desktop-app" aria-label="Studio workspace">
+  <nav class="studio-rail" aria-label="Studio sections">
+    <a href="/" aria-label="Library" title="Library">{{ studio_icon('library') }}</a>
+    <a href="/books/{{ book.slug }}/animation" aria-label="Assets and animation" title="Assets"{% if here == 'animation' %} class="active"{% endif %}>{{ studio_icon('image') }}</a>
+    <a href="/books/{{ book.slug }}#characters" aria-label="Cast and characters" title="Cast">{{ studio_icon('people') }}</a>
+    <a href="/books/{{ book.slug }}/audio" aria-label="Sounds and voices" title="Sounds"{% if here == 'audio' %} class="active"{% endif %}>{{ studio_icon('sound') }}</a>
+    <a href="/youtube" aria-label="Channels" title="Channels">{{ studio_icon('channels') }}</a>
+    <span class="rail-grow"></span>
+    <a href="/settings" aria-label="Settings" title="Settings">{{ studio_icon('settings') }}</a>
+  </nav>
+
+  {{ book_side(book, here, pipeline_steps, row.page_number if row is defined else none, rows if rows is defined else none) }}
+  <div class="workspace-resize resize-left" data-resize="left" role="separator" aria-orientation="vertical" aria-label="Resize pipeline panel" tabindex="0"></div>
+
+  <section class="studio-workspace">
+    <header class="workspace-head">
+      <h1>{% if here == 'book' %}Story{% elif here == 'script' %}Script{% elif here == 'audio' %}Voices{% elif here == 'animation' and row is defined %}Animation · Page {{ row.page_number }}{% elif here == 'animation' %}Animation{% elif here == 'video' %}Video{% else %}{{ here|capitalize }}{% endif %}</h1>
+    </header>
+    <div class="book-main" id="workspace" role="main">
+      {% block content %}{% endblock %}
+    </div>
+  </section>
+  <div class="workspace-resize resize-right" data-resize="right" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0"></div>
+
+  <aside class="studio-inspector" aria-label="Inspector">
+    <div class="dock-title"><span>Inspector</span><button type="button" class="dock-collapse" data-collapse="inspector" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+    <div class="inspector-body">
+      {% if here == 'animation' and row is defined %}
+      <h2>Page properties</h2>
+      <p class="inspector-muted">Page {{ '%02d'|format(row.page_number) }}</p>
+      <section class="inspector-section">
+        <h3>Production status</h3>
+        <div class="inspector-property"><span>Plan</span><strong>{{ row.plan_state }}</strong></div>
+        <div class="inspector-property"><span>Layers</span><strong>{{ row.cut_state }}</strong></div>
+        <div class="inspector-property"><span>Camera</span><strong class="status-{{ 'done' if camera.state == 'current' else 'attention' }}">{{ camera.state }}</strong></div>
+        <div class="inspector-property"><span>Caption band</span><strong>{{ camera.band }}</strong></div>
+      </section>
+      {% elif here == 'animation' %}
+      <h2>Pages</h2>
+      <p class="inspector-muted">Select a page in the canvas to open its production controls.</p>
+      {% elif here == 'script' %}
+      <h2>Review notes</h2>
+      <p class="inspector-muted">Edits clear the review mark. Save changes, then mark the script as reviewed.</p>
+      {% elif here == 'audio' %}
+      <h2>Voice review</h2>
+      <p class="inspector-muted">Listen to the complete preview and individual tracks before approving.</p>
+      {% elif here == 'video' %}
+      <h2>Render</h2>
+      <p class="inspector-muted">The rendered episode appears in the workspace when available.</p>
+      {% else %}
+      <h2>Selection</h2>
+      <p class="inspector-muted">Choose a pipeline stage to focus its controls, or select a page to inspect its production status.</p>
+      {% endif %}
+    </div>
+  </aside>
+
+  <div class="workspace-bottom-resize" data-resize="bottom" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize activity panel"></div>
+  <section class="workspace-bottom" aria-label="Studio activity">
+    <div class="bottom-tabs" role="tablist" aria-label="Activity views">
+      <button type="button" class="active" role="tab" aria-selected="true" data-bottom-tab="logs">Logs</button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="jobs">Jobs{% if running %}<span class="tab-count">1</span>{% endif %}</button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="problems">Problems</button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="outputs">Output files</button>
+      <span class="bottom-fill"></span>
+      <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Collapse activity panel" title="Collapse activity panel">⌄</button>
+    </div>
+    <div class="bottom-panel" id="activity-logs" role="tabpanel">
+      {% if activity_job %}{{ job_log(activity_job, 'Recent job log', 'No output recorded.', 'activity-log') }}
+      {% else %}<p class="activity-empty">No stage has run for this book yet.</p>{% endif %}
+    </div>
+    <div class="bottom-panel" id="activity-jobs" role="tabpanel" hidden>
+      {% if running %}
+      <div class="activity-row"><span class="activity-pulse"></span><strong>{{ running.label }}</strong><span>for {{ running.title }}</span><span class="activity-time" data-elapsed="{{ running.elapsed }}">{{ format_duration(running.elapsed) }}</span></div>
+      {% elif activity_job %}
+      <div class="activity-row"><span class="activity-dot"></span><strong>{{ activity_job.label|capitalize }}</strong><span>{{ activity_job.state }}</span><span class="activity-time">{{ format_duration(activity_job.elapsed) }}</span></div>
+      {% else %}<p class="activity-empty">No active or recent jobs for this book.</p>{% endif %}
+      <p class="activity-footnote">Studio jobs run one stage at a time.</p>
+    </div>
+    <div class="bottom-panel" id="activity-problems" role="tabpanel" hidden>
+      {% set issues = pipeline_steps|selectattr('tone', 'in', ['attention', 'failed'])|list %}
+      {% if issues %}
+      {% for issue in issues %}<div class="activity-row"><span class="problem-mark">!</span><strong>{{ issue.label }}</strong><span>{{ issue.note or state_word(issue.state) }}</span><a href="{{ issue.href }}">Open step →</a></div>{% endfor %}
+      {% else %}<p class="activity-empty">No pipeline issues reported.</p>{% endif %}
+    </div>
+    <div class="bottom-panel" id="activity-outputs" role="tabpanel" hidden>
+      {% if editions is defined and editions.files %}
+      {% for file in editions.files %}<div class="activity-row"><span class="output-mark">↳</span><a href="/books/{{ book.slug }}/editions/{{ file.name }}"{% if file.name != 'index.html' %} download{% endif %}>{{ file.name }}</a><span class="activity-time">{{ human_size(file.size) }}</span></div>{% endfor %}
+      {% else %}<p class="activity-empty">Generated editions appear here after a build. <a href="/books/{{ book.slug }}#stage-build">Open Editions →</a></p>{% endif %}
+    </div>
+  </section>
+
+  <footer class="studio-status">
+    {% if running %}<span class="status-current is-running"><i></i>{{ running.label }} · {{ running.title }}</span><span data-elapsed="{{ running.elapsed }}">{{ format_duration(running.elapsed) }} elapsed</span>
+    {% else %}<span class="status-current"><i></i>Studio ready</span>{% endif %}
+    <span class="status-fill"></span>
+    <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Toggle activity panel" title="Toggle activity panel">⌃</button>
+  </footer>
+</main>
+{% endblock %}
+
+{% block app_scripts %}
+<script src="{{ static_url('workspace.js') }}"></script>
 {% endblock %}
