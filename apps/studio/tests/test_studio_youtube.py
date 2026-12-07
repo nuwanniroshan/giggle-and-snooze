@@ -144,7 +144,7 @@ def uploaded(s, final_key="abc", state="uploaded") -> None:
 
 
 def book_page(s) -> str:
-    response = s.client.get(f"/books/{PILOT_SLUG}")
+    response = s.client.get(f"/books/{PILOT_SLUG}/youtube")
     assert response.status_code == 200
     return response.text
 
@@ -359,7 +359,7 @@ def test_text_edit_saved_as_producer(s, yt, monkeypatch):
         data={"title": title, "description": "A gentle new body.", "tags": " a, b ,, c "},
     )
     assert response.status_code == 303
-    assert response.headers["location"] == f"/books/{PILOT_SLUG}#youtube"
+    assert response.headers["location"] == f"/books/{PILOT_SLUG}/youtube"
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["title"] == title
     assert saved["description"] == "A gentle new body."

@@ -63,6 +63,16 @@
   --veil-94: oklch(13% 0.012 268 / 0.94);
   --veil-20: oklch(13% 0.012 268 / 0.2);
   --swatch-edge: oklch(100% 0 0 / 0.15);
+  --step-idle-bg: linear-gradient(180deg, oklch(27.5% 0.014 268) 0%, oklch(21.5% 0.013 268) 100%);
+  --step-idle-bg-hi: linear-gradient(180deg, oklch(31% 0.015 268) 0%, oklch(24.5% 0.014 268) 100%);
+  --step-progress-bg: linear-gradient(180deg, oklch(81% 0.145 72 / 0.32) 0%, oklch(72% 0.14 68 / 0.15) 100%);
+  --step-progress-bg-hi: linear-gradient(180deg, oklch(83% 0.145 72 / 0.42) 0%, oklch(74% 0.14 68 / 0.22) 100%);
+  --step-done-bg: linear-gradient(180deg, oklch(75% 0.135 158 / 0.30) 0%, oklch(64% 0.125 158 / 0.14) 100%);
+  --step-done-bg-hi: linear-gradient(180deg, oklch(77% 0.135 158 / 0.40) 0%, oklch(66% 0.125 158 / 0.22) 100%);
+  --step-failed-bg: linear-gradient(180deg, oklch(70% 0.17 25 / 0.30) 0%, oklch(58% 0.16 25 / 0.14) 100%);
+  --step-failed-bg-hi: linear-gradient(180deg, oklch(72% 0.17 25 / 0.40) 0%, oklch(60% 0.16 25 / 0.22) 100%);
+  --step-border: oklch(77% 0.13 158 / 0.6);
+  --step-active-ring: oklch(95.5% 0.004 268 / 0.55);
   --color-ink: var(--text);  /* name the older guard tests look for */
 
   /* type */

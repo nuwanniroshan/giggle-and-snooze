@@ -781,8 +781,8 @@ def _next_action(status: dict) -> str:
         return "Synthesize voices"
     if video != "done":
         return "Render video"
-    # Spec 019: the editions come after the video, so the flow before it is unchanged.
-    return "Watch video" if status["editions"]["state"] == "done" else "Build book"
+    # Book editions are optional (manual trigger, like YouTube and Facebook).
+    return "Watch video"
 
 
 def stage_status(

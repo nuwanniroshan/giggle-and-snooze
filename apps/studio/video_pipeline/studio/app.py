@@ -25,6 +25,7 @@ that page's voice track (spec 010 FR-15).
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import hashlib
 import io
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import socket
 import sys
 import threading
@@ -404,18 +406,17 @@ class Studio:
         pictures = status["pictures"]
         painted = not pictures["missing"] and pictures["state"] != "running"
         stages = [
-            ("pictures", "Pictures", f"{base}#stage-paint", pictures["state"], None),
             ("script", "Script", f"{base}/script", status["script"]["state"], None),
             ("audio", "Voices", f"{base}/audio", status["voices"]["state"], None),
+            ("pictures", "Pictures", f"{base}#stage-paint", pictures["state"], None),
             ("animation", "Animation", f"{base}/animation", animation["state"], animation["note"]),
             ("video", "Video", f"{base}/video", status["video"]["state"], None),
-            ("editions", "Editions", f"{base}#stage-build", status["editions"]["state"], None),
         ]
         required = [(k, st) for k, _l, _h, st, _n in stages if k not in ("animation", "pictures")]
         current = next((k for k, st in required if st not in ("done", "approved")), None)
-        if not painted and status["script"]["state"] not in ("done", "approved", "needs_review"):
-            current = "pictures"  # painted before the script is generated (spec 016)
-        if current == "video" and not animated:
+        if current == "video" and not painted:
+            current = "pictures"
+        elif current == "video" and not animated:
             current = "animation"  # the pass that comes just before the render
         steps = [
             {
@@ -679,6 +680,70 @@ class Studio:
         context["animation_attention"] = sb.animation_attention(rows)
         return self.render(request, "book.html", context)
 
+    def book_youtube_page(self, request: Request) -> Response:
+        book = self.book_or_none(request)
+        if book is None:
+            return self.not_found(request)
+        video_result = None if book.error else sb.video_check(self.paths, book)
+        status = self.status_of(book, video_result=video_result)
+        steps = self.flow_steps(book, status=status)
+        busy = self.busy_reason()
+        context = {
+            "book": book,
+            "steps": steps,
+            "status": status,
+            "video_done": status["video"]["state"] == "done",
+            "youtube": self.youtube_panel(book, busy, video_result=video_result),
+            "editions": status["editions"],
+            "job": self.last_job(book),
+        }
+        return self.render(request, "book_youtube.html", context)
+
+    def book_facebook_page(self, request: Request) -> Response:
+        book = self.book_or_none(request)
+        if book is None:
+            return self.not_found(request)
+        video_result = None if book.error else sb.video_check(self.paths, book)
+        status = self.status_of(book, video_result=video_result)
+        steps = self.flow_steps(book, status=status)
+        busy = self.busy_reason()
+        context = {
+            "book": book,
+            "steps": steps,
+            "status": status,
+            "video_done": status["video"]["state"] == "done",
+            "facebook": self.facebook_panel(book, busy),
+            "editions": status["editions"],
+            "job": self.last_job(book),
+        }
+        return self.render(request, "book_facebook.html", context)
+
+    def book_editions_page(self, request: Request) -> Response:
+        book = self.book_or_none(request)
+        if book is None:
+            return self.not_found(request)
+        video_result = None if book.error else sb.video_check(self.paths, book)
+        status = self.status_of(book, video_result=video_result)
+        steps = self.flow_steps(book, status=status)
+        busy = self.busy_reason()
+        missing = status["pictures"]["missing"]
+        build_gate = (
+            f"the book data has a problem: {book.error}"
+            if book.error
+            else (f"paint the missing pictures first: {', '.join(missing)}" if missing else None)
+        )
+        context = {
+            "book": book,
+            "steps": steps,
+            "status": status,
+            "video_done": status["video"]["state"] == "done",
+            "editions": status["editions"],
+            "build_button": STAGE_BUTTONS[sb.BUILD_STAGE],
+            "build_blocked": busy or build_gate,
+            "job": self.last_job(book),
+        }
+        return self.render(request, "book_editions.html", context)
+
     def autopilot_panel(self, book: sb.Book, status: dict, busy: str | None) -> dict:
         """The book page's Autopilot panel (spec 021): the last run, its job's log (looked up by
         job id: a run started from a draft is recorded under the draft id) and the button."""
@@ -715,10 +780,12 @@ class Studio:
         back = f"/books/{book.slug}"
         if stage in sb.ANIMATION_STAGES:
             back += "/animation"
+        if stage == sb.BUILD_STAGE:
+            back += "/editions"
         if stage in sb.YOUTUBE_STAGES:
-            back += "#youtube"
+            back += "/youtube"
         if stage in sb.FACEBOOK_STAGES:
-            back += "#facebook"
+            back += "/facebook"
         with self.write_lock:
             refused = self._start_stage(book, stage, form)
         if refused is not None:
@@ -902,16 +969,68 @@ class Studio:
             "override_note": override_note,
         }
 
-    def settings_page(self, request: Request) -> Response:
-        notice = SETTINGS_NOTICES.get(request.query_params.get("msg", ""))
-        context = {
+    def _facebook_pending_choices(self) -> list[dict]:
+        with self.write_lock:
+            pending_pages = self.facebook_pending_pages
+            if pending_pages is None:
+                return []
+            try:
+                timeout_s = self.facebook_settings().consent_timeout_s
+            except ConfigError:
+                timeout_s = 300
+            if time.time() - pending_pages.started <= timeout_s:
+                return [{"id": c.id, "name": c.name} for c in pending_pages.choices]
+            self.facebook_pending_pages = None
+            return []
+
+    def _settings_context(
+        self,
+        *,
+        attempted: str | None = None,
+        notice: str | None = None,
+        error: str | None = None,
+        yt_conn: dict | None = None,
+        fb_conn: dict | None = None,
+        active_tab: str = "library",
+        is_modal: bool = False,
+    ) -> dict:
+        return {
             "nav": "settings",
-            "library": self.library_settings_context(),
+            "library": self.library_settings_context(attempted=attempted),
+            "youtube": yt_conn if yt_conn is not None else sb.youtube_connection(),
+            "facebook": fb_conn if fb_conn is not None else sb.facebook_connection(),
+            "facebook_choices": self._facebook_pending_choices(),
             "notice": notice,
-            "error": None,
+            "error": error,
             "busy": self.busy_reason(),
+            "active_tab": active_tab if active_tab in ("library", "channels") else "library",
+            "is_modal": is_modal,
         }
-        return self.render(request, "settings.html", context)
+
+    async def settings_page(self, request: Request) -> Response:
+        yt_conn = sb.youtube_connection()
+        if yt_conn["state"] == "connected":
+            yt_conn.update(await run_in_threadpool(self.youtube_credentials_state))
+        fb_conn = sb.facebook_connection()
+        if fb_conn["state"] == "connected":
+            fb_conn.update(await run_in_threadpool(self.facebook_credentials_state))
+        msg = request.query_params.get("msg", "")
+        notice = (
+            SETTINGS_NOTICES.get(msg)
+            or YOUTUBE_NOTICES.get(msg)
+            or FACEBOOK_NOTICES.get(msg)
+        )
+        tab = request.query_params.get("tab", "library")
+        is_modal = request.query_params.get("modal") == "1"
+        context = self._settings_context(
+            notice=notice,
+            yt_conn=yt_conn,
+            fb_conn=fb_conn,
+            active_tab=tab,
+            is_modal=is_modal,
+        )
+        template = "_settings_content.html" if is_modal else "settings.html"
+        return self.render(request, template, context)
 
     async def save_books_dir(self, request: Request) -> Response:
         form = await request.form()
@@ -923,13 +1042,7 @@ class Studio:
     def _settings_error(
         self, request: Request, error: str, attempted: str, status: int
     ) -> Response:
-        context = {
-            "nav": "settings",
-            "library": self.library_settings_context(attempted=attempted),
-            "notice": None,
-            "error": error,
-            "busy": self.busy_reason(),
-        }
+        context = self._settings_context(attempted=attempted, error=error)
         return self.render(request, "settings.html", context, status)
 
     def _save_books_dir(self, request: Request, raw: str) -> Response:
@@ -1048,7 +1161,7 @@ class Studio:
         book = self.book_or_none(request)
         if book is None:
             return self.not_found(request)
-        back = f"/books/{book.slug}#youtube"
+        back = f"/books/{book.slug}/youtube"
         with self.write_lock:
             if self.youtube_job_running(book):
                 lines = ["A YouTube job is running for this book; wait for it or stop it."]
@@ -1072,7 +1185,7 @@ class Studio:
         book = self.book_or_none(request)
         if book is None:
             return self.not_found(request)
-        back = f"/books/{book.slug}#youtube"
+        back = f"/books/{book.slug}/youtube"
         folder = yapi.secrets_dir()
         try:
             if yapi.connected_channel(folder) is None:
@@ -1244,7 +1357,7 @@ class Studio:
         book = self.book_or_none(request)
         if book is None:
             return self.not_found(request)
-        back = f"/books/{book.slug}#facebook"
+        back = f"/books/{book.slug}/facebook"
         raw_pages = form.getlist("pages")
         pages: list[int] = []
         bad_page = False
@@ -1288,7 +1401,7 @@ class Studio:
         book = self.book_or_none(request)
         if book is None:
             return self.not_found(request)
-        back = f"/books/{book.slug}#facebook"
+        back = f"/books/{book.slug}/facebook"
         folder = fapi.secrets_dir()
         try:
             if fapi.connected_page(folder) is None:
@@ -2460,6 +2573,9 @@ def create_app(
         Route("/books/{slug}/blueprint/style-bible", studio.rebuild_style_bible, methods=["POST"]),
         Route("/books/{slug}", studio.book_page),
         Route("/books/{slug}/run/{stage}", studio.run_stage, methods=["POST"]),
+        Route("/books/{slug}/youtube", studio.book_youtube_page),
+        Route("/books/{slug}/facebook", studio.book_facebook_page),
+        Route("/books/{slug}/editions", studio.book_editions_page),
         Route("/books/{slug}/youtube/text", studio.save_youtube_text, methods=["POST"]),
         Route("/books/{slug}/youtube/check", studio.youtube_check, methods=["POST"]),
         Route("/books/{slug}/facebook/text", studio.save_facebook_text, methods=["POST"]),
@@ -2623,7 +2739,13 @@ def main(argv: list[str] | None = None, paths: sb.StudioPaths | None = None) -> 
         return 1
     active_paths = paths or sb.StudioPaths(custom_books_dir=args.books_dir)
     scheme = "https" if args.https else "http"
-    uvicorn_kwargs: dict[str, object] = {"host": HOST, "port": args.port, "log_level": "warning"}
+    uvicorn_kwargs: dict[str, object] = {
+        "host": HOST,
+        "port": args.port,
+        "log_level": "warning",
+        "timeout_graceful_shutdown": 2,
+        "timeout_keep_alive": 5,
+    }
     if args.https:
         cert_path, key_path = ensure_local_tls_cert()
         uvicorn_kwargs["ssl_certfile"] = str(cert_path)
@@ -2634,10 +2756,34 @@ def main(argv: list[str] | None = None, paths: sb.StudioPaths | None = None) -> 
         print("error: another studio is already running on this project", file=sys.stderr)
         return 1
     runner = app.state.studio.runner
+
+    def _cleanup() -> None:
+        with contextlib.suppress(Exception):
+            runner.stop()
+        with contextlib.suppress(Exception):
+            runner.close()
+
+    atexit.register(_cleanup)
+    prev_sigbreak = None
+    if hasattr(signal, "SIGBREAK"):
+        prev_sigbreak = signal.getsignal(signal.SIGBREAK)
+
+        def _on_sigbreak(_signum, _frame) -> None:
+            _cleanup()
+            raise KeyboardInterrupt
+
+        with contextlib.suppress(ValueError, OSError):
+            signal.signal(signal.SIGBREAK, _on_sigbreak)
+
     try:
         print(f"Studio running at {scheme}://{HOST}:{args.port}", flush=True)
         uvicorn.run(app, **uvicorn_kwargs)
+    except KeyboardInterrupt:
+        pass
     finally:
-        runner.stop()
-        runner.close()
+        if prev_sigbreak is not None and hasattr(signal, "SIGBREAK"):
+            with contextlib.suppress(ValueError, OSError):
+                signal.signal(signal.SIGBREAK, prev_sigbreak)
+        atexit.unregister(_cleanup)
+        _cleanup()
     return 0

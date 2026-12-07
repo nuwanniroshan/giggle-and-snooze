@@ -10,7 +10,7 @@
   <label>Maximum pages
     <input type="number" name="pages" value="{{ settings.default_pages }}" min="{{ settings.page_range[0] }}" max="{{ settings.page_range[1] }}" required>
   </label>
-  <label class="check"><input type="checkbox" name="autopilot" value="1" checked> Autopilot: finish the book without stopping</label>
+  <label class="check"><input type="checkbox" name="autopilot" value="1" checked> Autopilot: produce the video without stopping</label>
   <button type="submit"{% if running %} disabled{% endif %}>Write this book</button>
 </form>
 {% endmacro %}

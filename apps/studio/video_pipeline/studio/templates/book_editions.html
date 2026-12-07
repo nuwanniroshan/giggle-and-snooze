@@ -1,0 +1,45 @@
+{% extends "book_base.html" %}
+{% from "_macros.html" import badge, studio_icon %}
+{% set here = 'editions' %}
+{% block title %}Book editions: {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% if editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') %}{{ badge(editions.state) }}{% else %}<span class="state t-idle">Optional</span>{% endif %}
+{% if editions.files %}<span class="workspace-pill">{{ editions.files|length }} file{{ '' if editions.files|length == 1 else 's' }}</span>{% endif %}
+{% endblock %}
+{% block stage_actions %}
+{% if editions.files|selectattr('name', 'equalto', 'index.html')|list %}
+<a class="studio-action secondary" href="/books/{{ book.slug }}/editions/index.html" target="_blank" rel="noopener"><span>Open web reader</span>{{ studio_icon('external') }}</a>
+{% endif %}
+<form method="post" action="/books/{{ book.slug }}/run/build" class="inline">
+  <button class="studio-action primary" type="submit"{% if build_blocked %} disabled{% endif %}>{{ build_button }}</button>
+</form>
+{% endblock %}
+{% block content %}
+<section class="panel" id="stage-build">
+  <div class="stage-title">
+    <h2>Book production &amp; editions</h2>
+  </div>
+  {% if editions.detail and editions.state != 'not_started' %}<p class="stage-detail">{{ editions.detail }}</p>{% endif %}
+  <p class="small muted">Optional manual step: build PDF, EPUB, KDP print files and the web reader into <code>books/{{ book.slug }}/build/</code> when publishing this story as a book.</p>
+  {% if build_blocked %}<p class="small"><span class="reason">{{ build_blocked }}</span></p>{% endif %}
+  {% if editions.files %}
+  <ul class="editions">
+    {% for f in editions.files %}
+    {% set ext = f.name.rsplit('.', 1)[-1]|upper if '.' in f.name else 'FILE' %}
+    <li>
+      <span class="edition-ext">{{ ext }}</span>
+      <span class="edition-name">{{ f.name }}</span>
+      <span class="muted edition-size">{{ human_size(f.size) }}</span>
+      {% if f.name == 'index.html' %}
+      <a class="btn-outline btn-xs" href="/books/{{ book.slug }}/editions/{{ f.name }}" target="_blank" rel="noopener"><span>Open</span>{{ studio_icon('external') }}</a>
+      {% else %}
+      <a class="btn-outline btn-xs" href="/books/{{ book.slug }}/editions/{{ f.name }}" download>{{ studio_icon('download') }}<span>Download</span></a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty" style="margin-top: 12px;">No book editions built yet. Click <strong>{{ build_button }}</strong> above whenever you want to generate EPUB, PDF, and KDP files for this story.</p>
+  {% endif %}
+</section>
+{% endblock %}

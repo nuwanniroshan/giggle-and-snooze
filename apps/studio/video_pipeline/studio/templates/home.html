@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import studio_icon %}
 {% set nav = 'books' %}
 {% block title %}Books{% endblock %}
 {% block content %}
@@ -23,7 +24,7 @@
   {% endfor %}
   <li>
     <a class="add-card" href="/books/new">
-      <span class="plus" aria-hidden="true">+</span>
+      <span class="plus" aria-hidden="true">{{ studio_icon('plus') }}</span>
       <strong>Add a book</strong>
       <span class="small">{% if books %}Start from a story idea{% else %}No books yet. Start from a story idea{% endif %}</span>
     </a>

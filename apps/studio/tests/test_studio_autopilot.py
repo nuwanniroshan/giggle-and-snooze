@@ -198,7 +198,7 @@ def test_finished_run_says_finished_by_autopilot_with_links(make_studio):  # AC-
     html = s.client.get(f"/books/{PILOT_SLUG}").text
     assert "Finished by autopilot at 2026-11-13T11:22:00+00:00" in text_of(html)
     assert f'href="/books/{PILOT_SLUG}/video"' in html
-    assert f'href="/books/{PILOT_SLUG}#stage-build"' in html
+    assert f'href="/books/{PILOT_SLUG}/editions"' in html
 
 
 def test_running_run_file_without_live_job_is_interrupted(make_studio):  # AC-4.3
@@ -227,5 +227,5 @@ def test_studio_start_marks_running_runs_interrupted(tmp_path):  # AC-4.3
 def test_no_run_shows_run_autopilot(make_studio):  # AC-1.2
     s = make_studio()
     html = s.client.get(f"/books/{PILOT_SLUG}").text
-    assert "Run autopilot" in text_of(html)
+    assert "Autopilot" in text_of(html)
     assert f'action="/books/{PILOT_SLUG}/run/autopilot"' in html

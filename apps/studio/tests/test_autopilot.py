@@ -23,7 +23,7 @@ from video_pipeline.drafts import DraftStore
 from video_pipeline.studio import books as sb
 from video_pipeline.studio.jobs import stage_command
 
-ALL_STEPS = [
+VIDEO_STEPS = [
     "paint",
     "plan",
     "cut",
@@ -33,8 +33,8 @@ ALL_STEPS = [
     "approve",
     "ground",
     "render",
-    "build",
 ]
+ALL_STEPS = [*VIDEO_STEPS, "build"]
 
 
 def stage_of(cmd: list[str]) -> str:
@@ -43,6 +43,7 @@ def stage_of(cmd: list[str]) -> str:
         ("video_pipeline.illustrate", "paint"),
         ("video_pipeline.motion_plan", "plan"),
         ("video_pipeline.cut_layers", "cut"),
+        ("video_pipeline.depth_parallax", "cut"),
         ("video_pipeline.generate_script", "script"),
         ("video_pipeline.synthesize_voices", "voices"),
         ("video_pipeline.ground_camera", "ground"),
@@ -206,28 +207,31 @@ def go(paths, world, **kw) -> int:
 def test_steps_run_in_spec_order_from_an_empty_book(paths, monkeypatch):  # AC-2.1
     world = World().install(monkeypatch)
     assert go(paths, world) == 0
-    assert world.calls == ALL_STEPS
+    assert world.calls == VIDEO_STEPS
     record = run_file(paths)
     assert record["state"] == "finished" and record["finished_at"]
     assert [s["stage"] for s in record["steps"]] == ALL_STEPS
-    assert {s["result"] for s in record["steps"]} == {"done"}
-
-
-def test_no_editions_finishes_after_the_video(paths, monkeypatch):
-    world = World().install(monkeypatch)
-    assert go(paths, world, editions=False) == 0
-    assert world.calls == ALL_STEPS[:-1]
-    steps = {s["stage"]: s["result"] for s in run_file(paths)["steps"]}
+    steps = {s["stage"]: s["result"] for s in record["steps"]}
+    assert all(steps[s] == "done" for s in VIDEO_STEPS)
     assert steps["build"] == "skipped"
+
+
+def test_with_editions_builds_book_after_the_video(paths, monkeypatch):
+    world = World().install(monkeypatch)
+    assert go(paths, world, editions=True) == 0
+    assert world.calls == ALL_STEPS
+    steps = {s["stage"]: s["result"] for s in run_file(paths)["steps"]}
+    assert steps["build"] == "done"
     assert run_file(paths)["state"] == "finished"
 
 
 def test_done_steps_are_skipped(paths, monkeypatch):  # AC-2.2
     world = World(missing=[], unplanned=[], uncut=[], script="ok").install(monkeypatch)
     assert go(paths, world) == 0
-    assert world.calls == ["review", "voices", "approve", "ground", "render", "build"]
+    assert world.calls == ["review", "voices", "approve", "ground", "render"]
     steps = {s["stage"]: s["result"] for s in run_file(paths)["steps"]}
     assert steps["paint"] == steps["plan"] == steps["cut"] == steps["script"] == "skipped"
+    assert steps["build"] == "skipped"
 
 
 def test_finished_book_runs_nothing_and_finishes(paths, monkeypatch):  # AC-2.2, AC-2.3
@@ -267,7 +271,7 @@ def test_resume_starts_at_the_first_unfinished_stage(paths, monkeypatch):  # AC-
     world.calls.clear()
     del world.fail["render"]
     assert go(paths, world) == 0
-    assert world.calls == ["render", "build"]
+    assert world.calls == ["render"]
     assert run_file(paths)["state"] == "finished"
 
 
@@ -364,7 +368,7 @@ def test_blocked_editions_stop_with_missing_pictures(paths, monkeypatch):
     world.no_effect.add("paint")
     world.pictures_state = lambda p, b: {"state": "done", "detail": "", "missing": []}
     monkeypatch.setattr(ap, "pictures_state", world.pictures_state)
-    assert go(paths, world) == 1
+    assert go(paths, world, editions=True) == 1
     record = run_file(paths)
     assert record["stage"] == "build" and "page_02.png" in record["reason"]
 
@@ -400,7 +404,7 @@ def test_draft_run_writes_story_then_creates_book_then_paints(paths, monkeypatch
     world.draft_effect = _write_story(store, draft["id"])
     code = ap.run_draft(paths, draft["id"], run_child=world.run_child, job_id="job-9")
     assert code == 0
-    assert world.calls == ["story", *ALL_STEPS]
+    assert world.calls == ["story", *VIDEO_STEPS]
     slug = "the-moon-kite-race"
     assert sb.get_book(paths, slug) is not None and store.get(draft["id"]) is None
     assert world.cmds[0] == stage_command("blueprint", draft["id"], paths)  # design + story
@@ -496,7 +500,7 @@ def test_children_use_stage_command_argv(paths, monkeypatch):  # FR-1
     book = sb.get_book(paths, PILOT_SLUG)
     expected = [
         stage_command(stage, book, paths)
-        for stage in ("paint", "plan", "cut", "script", "voices", "ground", "render", "build")
+        for stage in ("paint", "plan", "cut", "script", "voices", "ground", "render")
     ]
     assert world.cmds == expected
     assert "--reviewed" in world.cmds[4]  # FR-4: the gate stays in the CLI
@@ -531,7 +535,7 @@ def test_cli_prints_a_header_per_stage(paths, monkeypatch, capsys):  # AC-4.1: t
     world = World(missing=[]).install(monkeypatch)
     go(paths, world)
     out = capsys.readouterr().out
-    assert "== autopilot: plan ==" in out and "== autopilot: build ==" in out
+    assert "== autopilot: plan ==" in out and "== autopilot: render ==" in out
 
 
 # --- self-healing layer cutting ---------------------------------------------------------------
@@ -560,7 +564,7 @@ def test_cut_guide_violation_replans_failing_page_and_continues(paths, monkeypat
 
     assert ap.run(paths, PILOT_SLUG, run_child=run_child, job_id="job-1") == 0
     assert world.calls[:3] == ["cut", "plan", "cut"]
-    assert world.calls[-1] == "build"
+    assert world.calls[-1] == "render"
     replan_cmd = world.cmds[1]
     assert "--page" in replan_cmd and replan_cmd[replan_cmd.index("--page") + 1] == "2"
     assert "--force" in replan_cmd

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import problem_list %}
+{% from "_macros.html" import problem_list, studio_icon %}
 {% block title %}{{ draft.idea.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ static_url('add_book.css') }}">{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
-    <p class="back"><a href="/books/new">Add book</a></p>
+    <p class="back"><a class="btn-outline" href="/books/new">{{ studio_icon('back') }}<span>Add book</span></a></p>
     <h1>{{ draft.idea.title }}</h1>
     <p class="lede">{{ draft.idea.premise }}</p>
     <p class="small muted" style="margin-top: var(--s-2)">{{ draft.idea.age_range }}, at most {{ draft.pages }} pages. State: {{ draft.state }}, attempts: {{ draft.attempts }}.</p>
@@ -40,7 +40,7 @@
 {% endif %}
 
 {% if autopilot_on %}
-  <p class="running" style="margin:0 0 var(--s-6)"><span class="pulse" aria-hidden="true"></span> Autopilot will create the book when the story is written, then paint, voice, render and build it without stopping.</p>
+  <p class="running" style="margin:0 0 var(--s-6)"><span class="pulse" aria-hidden="true"></span> Autopilot will create the book when the story is written, then paint, voice and render the video without stopping.</p>
 {% endif %}
 {% if draft.state == "designing" %}
   <p class="running" style="margin:0 0 var(--s-6)"><span class="pulse" aria-hidden="true"></span> Designing the look, sound and questions for this book&hellip; the story is written when the blueprint is saved.</p>
@@ -108,6 +108,6 @@
     <label class="check"><input type="checkbox" name="confirm" value="yes"> I understand this deletes the draft and its generation log</label>
     <div><button class="danger" type="submit">Discard draft</button></div>
   </form>
-  <p><a href="/books/new">Back to Add book</a></p>
+  <p><a class="btn-outline" href="/books/new">{{ studio_icon('back') }}<span>Back to Add book</span></a></p>
 </section>
 {% endblock %}

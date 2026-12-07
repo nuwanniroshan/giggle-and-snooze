@@ -104,7 +104,7 @@ def test_editions_blocked_names_missing_pictures(studio):  # AC-2.2
     assert state["state"] == "blocked"
     assert state["missing"] == ["page_08.png", *COVERS]
     assert "page_08.png" in state["detail"] and "cover_back.png" in state["detail"]
-    html = text_of(s.client.get(f"/books/{PILOT_SLUG}").text)
+    html = text_of(s.client.get(f"/books/{PILOT_SLUG}/editions").text)
     assert "paint the missing pictures first" in html and "page_08.png" in html
 
 
@@ -169,7 +169,7 @@ def test_changed_book_json_or_picture_marks_editions_out_of_date(studio, source)
     assert state["state"] == "out_of_date"
     assert Path(source).name in state["detail"]
     assert state["files"]  # still listed for download
-    assert "OUT OF DATE" in text_of(s.client.get(f"/books/{PILOT_SLUG}").text)
+    assert "OUT OF DATE" in text_of(s.client.get(f"/books/{PILOT_SLUG}/editions").text)
 
 
 def test_editions_older_than_sources_but_rebuilt_are_done(studio):
@@ -195,7 +195,7 @@ def test_a_stray_old_png_does_not_make_fresh_editions_stale(studio):
     assert editions(s)["state"] == "done"
 
 
-def test_status_has_editions_and_next_action_builds_after_the_video(studio, monkeypatch):
+def test_status_has_editions_and_next_action_watches_video_without_building(studio, monkeypatch):
     s = studio()
     status = sb.stage_status(s.paths, s.book(), no_jobs)
     assert status["editions"]["state"] == "not_started"
@@ -204,7 +204,7 @@ def test_status_has_editions_and_next_action_builds_after_the_video(studio, monk
     monkeypatch.setattr(sb, "_script_state", lambda *_a: done)
     monkeypatch.setattr(sb, "_voices_state", lambda *_a: {"state": "approved", "detail": ""})
     monkeypatch.setattr(sb, "_video_state", lambda *_a: done)
-    assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Build book"
+    assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Watch video"
     write_editions(s, age=5)
     assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Watch video"
 
@@ -212,7 +212,7 @@ def test_status_has_editions_and_next_action_builds_after_the_video(studio, monk
 def test_build_runs_as_a_job_and_lists_files(studio):  # AC-2.1
     s = studio()
     r = s.client.post(f"/books/{PILOT_SLUG}/run/build")
-    assert r.status_code == 303 and r.headers["location"] == f"/books/{PILOT_SLUG}"
+    assert r.status_code == 303 and r.headers["location"] == f"/books/{PILOT_SLUG}/editions"
     s.wait()
     assert s.commands.calls == [("build", PILOT_SLUG, False)]
     assert s.runner.latest(PILOT_SLUG, "build")["state"] == "done"
@@ -234,7 +234,7 @@ def test_failed_build_job_shows_failed_and_keeps_earlier_files(studio):  # error
     status = sb.stage_status(s.paths, s.book(), s.runner.latest)
     assert status["editions"]["state"] == "failed"
     assert [f["name"] for f in status["editions"]["files"]] == sorted(EDITIONS)
-    page = text_of(s.client.get(f"/books/{PILOT_SLUG}").text)
+    page = text_of(s.client.get(f"/books/{PILOT_SLUG}/editions").text)
     assert "build stopped: no fonts" in page
     assert "X_10Page_Digital_Edition.pdf" in page
 
@@ -251,7 +251,7 @@ def test_build_refused_while_any_job_runs(studio):
 def test_book_page_lists_editions_with_sizes(studio):  # AC-2.1
     s = studio()
     write_editions(s, {**EDITIONS, "X_Complete_Reader.pdf": b"x" * 2048})
-    html = s.client.get(f"/books/{PILOT_SLUG}").text
+    html = s.client.get(f"/books/{PILOT_SLUG}/editions").text
     assert 'id="stage-build"' in html
     assert "Build book" in text_of(html)
     for name in EDITIONS:
@@ -262,11 +262,14 @@ def test_book_page_lists_editions_with_sizes(studio):  # AC-2.1
     assert f'href="/books/{PILOT_SLUG}/editions/index.html" target="_blank"' in html
 
 
-def test_flow_strip_has_an_editions_step(studio):
+def test_flow_strip_ends_at_video_and_editions_is_optional(studio):
     s = studio()
     steps = s.app.state.studio.flow_steps(s.book())
-    assert [st["key"] for st in steps][-2:] == ["video", "editions"]
-    assert steps[-1]["href"] == f"/books/{PILOT_SLUG}#stage-build"
+    assert steps[-1]["key"] == "video"
+    assert "editions" not in [st["key"] for st in steps]
+    html = s.client.get(f"/books/{PILOT_SLUG}").text
+    assert f'href="/books/{PILOT_SLUG}/editions"' in html
+    assert "Optional" in text_of(s.client.get(f"/books/{PILOT_SLUG}/editions").text)
 
 
 # --- Phase 4: downloads and the flipbook (FR-4; AC-2.1, AC-2.4) -------------------------------

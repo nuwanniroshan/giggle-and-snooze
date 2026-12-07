@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import book_side, job_log, studio_icon %}
+{% from "_macros.html" import pipeline_stepper, job_log, studio_icon, tone_of %}
 {% set pipeline_steps = steps if steps is defined and steps is not none else flow_steps(book) %}
 {% set next_step = pipeline_steps|selectattr('current')|first %}
 {% set activity_job = activity_job if activity_job is defined else none %}
@@ -11,44 +11,64 @@
     <img src="{{ static_url('logo.png') }}" alt="" width="28" height="28">
     <strong>Giggle &amp; Snooze <span>Studio</span></strong>
   </a>
+  <span class="studio-project-crumb">
+    <span class="studio-project-sep" aria-hidden="true">/</span>
+    <span class="studio-project-name" title="{{ book.title }}">{{ book.title }}</span>
+  </span>
   <span class="studio-menu-context">Local book production</span>
 </header>
 {% endblock %}
 {% block app_toolbar %}
 <nav class="studio-toolbar" aria-label="Book workspace controls">
-  <a class="studio-book-select" href="/">
-    <span class="book-cover-empty" aria-hidden="true">{{ studio_icon('library') }}</span>
-    <span><strong>{{ book.title }}</strong><small>Open book library</small></span><span class="chevron" aria-hidden="true">⌄</span>
+  <a class="studio-back" href="/" aria-label="Back to library" title="Back to library">
+    {{ studio_icon('back') }}
+    <span>Back</span>
   </a>
   <span class="toolbar-separator" aria-hidden="true"></span>
-  <a class="studio-action primary" href="{{ next_step.href if next_step else '/books/' ~ book.slug }}">Open next step <span aria-hidden="true">→</span></a>
-  <a class="studio-action secondary" href="/books/{{ book.slug }}#autopilot">Autopilot</a>
-  {% if running %}<form method="post" action="/jobs/stop" class="inline"><button class="studio-action stop" type="submit">Stop</button></form>
-  {% else %}<button class="studio-action stop" type="button" disabled>Stop</button>{% endif %}
-  <span class="toolbar-grow"></span>
-  <button type="button" class="panel-toggle" data-toggle-panel="left" aria-controls="left-pipeline left-books" aria-expanded="true" aria-label="Toggle pipeline panel" title="Toggle pipeline panel">{{ studio_icon('pipeline') }}</button>
-  <button type="button" class="panel-toggle" data-toggle-panel="inspector" aria-label="Toggle inspector" title="Toggle inspector">{{ studio_icon('image') }}</button>
+  {{ pipeline_stepper(book, here, pipeline_steps, editions if editions is defined else none) }}
+  {% if running %}
+  <form method="post" action="/jobs/stop" class="inline">
+    <button class="studio-action stop studio-autopilot-ctl" type="submit" title="Stop or pause the current job">
+      {{ studio_icon('stop') }}
+      <span>Stop</span>
+    </button>
+  </form>
+  {% else %}
+  {% set ap_resume = autopilot is defined and autopilot.resume %}
+  <form method="post" action="/books/{{ book.slug }}/run/autopilot" class="inline">
+    <button class="studio-action primary studio-autopilot-ctl" type="submit"{% if book.error %} disabled{% endif %} title="{{ 'Resume Autopilot' if ap_resume else 'Run Autopilot' }}">
+      {{ studio_icon('play') }}
+      <span>{{ 'Resume autopilot' if ap_resume else 'Autopilot' }}</span>
+    </button>
+  </form>
+  {% endif %}
+  <span class="toolbar-separator" aria-hidden="true"></span>
+  <button type="button" class="panel-toggle" data-toggle-panel="inspector" aria-label="Toggle inspector" title="Toggle inspector">{{ studio_icon('panel_right') }}</button>
 </nav>
 {% endblock %}
 
 {% block main %}
+{% set is_video_done = (pipeline_steps|selectattr('key', 'equalto', 'video')|map(attribute='state')|first) == 'done' %}
 <main class="desktop-app" aria-label="Studio workspace">
-  <nav class="studio-rail" aria-label="Studio sections">
-    <a href="/" aria-label="Library" title="Library">{{ studio_icon('library') }}</a>
-    <a href="/books/{{ book.slug }}/animation" aria-label="Assets and animation" title="Assets"{% if here == 'animation' %} class="active"{% endif %}>{{ studio_icon('image') }}</a>
-    <a href="/books/{{ book.slug }}#characters" aria-label="Cast and characters" title="Cast">{{ studio_icon('people') }}</a>
-    <a href="/books/{{ book.slug }}/audio" aria-label="Sounds and voices" title="Sounds"{% if here == 'audio' %} class="active"{% endif %}>{{ studio_icon('sound') }}</a>
-    <a href="/youtube" aria-label="Channels" title="Channels">{{ studio_icon('channels') }}</a>
+  <nav class="studio-rail" aria-label="Studio tools">
+    <a href="/books/{{ book.slug }}/youtube" aria-label="YouTube" title="{{ 'YouTube' if is_video_done else 'YouTube · Complete video first' }}" class="{% if here == 'youtube' %}active{% elif not is_video_done %}is-locked{% endif %}"{% if here == 'youtube' %} aria-current="page"{% endif %}>{{ studio_icon('youtube') }}</a>
+    <a href="/books/{{ book.slug }}/facebook" aria-label="Facebook" title="{{ 'Facebook' if is_video_done else 'Facebook · Complete video first' }}" class="{% if here == 'facebook' %}active{% elif not is_video_done %}is-locked{% endif %}"{% if here == 'facebook' %} aria-current="page"{% endif %}>{{ studio_icon('facebook') }}</a>
+    <a href="/books/{{ book.slug }}/editions" aria-label="Book production" title="{{ 'Book production & editions' if is_video_done else 'Book production · Complete video first' }}" class="{% if here == 'editions' %}active{% elif not is_video_done %}is-locked{% endif %}"{% if here == 'editions' %} aria-current="page"{% endif %}>{{ studio_icon('book_editions') }}</a>
+    <span class="rail-divider" aria-hidden="true"></span>
+    <a href="/books/{{ book.slug }}#characters" aria-label="Cast and characters" title="Cast &amp; characters">{{ studio_icon('people') }}</a>
+    <a href="/books/new" aria-label="Add a book" title="Add a book">{{ studio_icon('plus') }}</a>
     <span class="rail-grow"></span>
-    <a href="/settings" aria-label="Settings" title="Settings">{{ studio_icon('settings') }}</a>
+    <a href="/settings?tab=channels" data-open-settings="channels" aria-label="Channels" title="Channels">{{ studio_icon('channels') }}</a>
+    <a href="/settings" data-open-settings="library" aria-label="Settings" title="Settings">{{ studio_icon('settings') }}</a>
   </nav>
-
-  {{ book_side(book, here, pipeline_steps, row.page_number if row is defined else none, rows if rows is defined else none) }}
-  <div class="workspace-resize resize-left" data-resize="left" role="separator" aria-orientation="vertical" aria-label="Resize pipeline panel" tabindex="0"></div>
 
   <section class="studio-workspace">
     <header class="workspace-head">
-      <h1>{% if here == 'book' %}Story{% elif here == 'script' %}Script{% elif here == 'audio' %}Voices{% elif here == 'animation' and row is defined %}Animation · Page {{ row.page_number }}{% elif here == 'animation' %}Animation{% elif here == 'video' %}Video{% else %}{{ here|capitalize }}{% endif %}</h1>
+      <div class="workspace-head-title">
+        <h1>{% if here == 'book' %}Story{% elif here == 'script' %}Script{% elif here == 'audio' %}Voices{% elif here == 'animation' and row is defined %}Animation · Page {{ row.page_number }}{% elif here == 'animation' %}Animation{% elif here == 'video' %}Video{% elif here == 'youtube' %}YouTube{% elif here == 'facebook' %}Facebook{% elif here == 'editions' %}Book editions{% else %}{{ here|capitalize }}{% endif %}</h1>
+        {% block stage_meta %}{% endblock %}
+      </div>
+      <div class="workspace-head-actions">{% block stage_actions %}{% endblock %}</div>
     </header>
     <div class="book-main" id="workspace" role="main">
       {% block content %}{% endblock %}
@@ -57,33 +77,116 @@
   <div class="workspace-resize resize-right" data-resize="right" role="separator" aria-orientation="vertical" aria-label="Resize inspector" tabindex="0"></div>
 
   <aside class="studio-inspector" aria-label="Inspector">
-    <div class="dock-title"><span>Inspector</span><button type="button" class="dock-collapse" data-collapse="inspector" aria-label="Collapse inspector" title="Collapse inspector">›</button></div>
+    <div class="dock-title"><span>Inspector</span><button type="button" class="dock-collapse" data-collapse="inspector" aria-label="Collapse inspector" title="Collapse inspector">{{ studio_icon('chevron_right') }}</button></div>
     <div class="inspector-body">
       {% if here == 'animation' and row is defined %}
       <h2>Page properties</h2>
       <p class="inspector-muted">Page {{ '%02d'|format(row.page_number) }}</p>
       <section class="inspector-section">
         <h3>Production status</h3>
-        <div class="inspector-property"><span>Plan</span><strong>{{ row.plan_state }}</strong></div>
-        <div class="inspector-property"><span>Layers</span><strong>{{ row.cut_state }}</strong></div>
+        <div class="inspector-property"><span>Plan</span><strong class="status-{{ tone_of(row.plan_state) }}">{{ row.plan_state }}</strong></div>
+        <div class="inspector-property"><span>Layers</span><strong class="status-{{ tone_of(row.cut_state) }}">{{ row.cut_state }}</strong></div>
         <div class="inspector-property"><span>Camera</span><strong class="status-{{ 'done' if camera.state == 'current' else 'attention' }}">{{ camera.state }}</strong></div>
         <div class="inspector-property"><span>Caption band</span><strong>{{ camera.band }}</strong></div>
+        <div class="inspector-property"><span>Output</span><strong class="status-{{ 'done' if row.will_animate else 'attention' }}">{{ 'animated' if row.will_animate else 'still' }}</strong></div>
       </section>
+      {% if rows %}
+      <section class="inspector-section">
+        <h3>Jump to page</h3>
+        <div class="inspector-pages">
+          {% for p in rows %}
+          <a class="inspector-page-pill{% if p.page_number == row.page_number %} is-active{% endif %}{% if p.will_animate %} is-done{% endif %}" href="/books/{{ book.slug }}/animation/{{ p.page_number }}"{% if p.page_number == row.page_number %} aria-current="page"{% endif %}>{{ '%02d'|format(p.page_number) }}</a>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
       {% elif here == 'animation' %}
-      <h2>Pages</h2>
-      <p class="inspector-muted">Select a page in the canvas to open its production controls.</p>
+      <h2>Animation</h2>
+      <p class="inspector-muted">Select any page card to edit its prompt, clean artifacts, preview motion, or inspect layers.</p>
+      {% if rows %}
+      {% set anim_count = rows|selectattr('will_animate')|list|length %}
+      <section class="inspector-section">
+        <h3>Summary</h3>
+        <div class="inspector-property"><span>Pages</span><strong>{{ rows|length }}</strong></div>
+        <div class="inspector-property"><span>Animated</span><strong class="status-{{ 'done' if anim_count == rows|length else 'attention' }}">{{ anim_count }} / {{ rows|length }}</strong></div>
+      </section>
+      {% endif %}
       {% elif here == 'script' %}
-      <h2>Review notes</h2>
-      <p class="inspector-muted">Edits clear the review mark. Save changes, then mark the script as reviewed.</p>
+      <h2>Script review</h2>
+      <p class="inspector-muted">Edit dialogue beside each page illustration. Saving edits clears the review mark until confirmed.</p>
+      {% if script is defined and script and script.pages is defined %}
+      <section class="inspector-section">
+        <h3>Status</h3>
+        <div class="inspector-property"><span>Pages</span><strong>{{ script.pages|length }}</strong></div>
+        <div class="inspector-property"><span>Review</span><strong class="status-{{ 'done' if script.reviewed else 'attention' }}">{{ 'reviewed' if script.reviewed else 'needs review' }}</strong></div>
+      </section>
+      {% endif %}
       {% elif here == 'audio' %}
       <h2>Voice review</h2>
-      <p class="inspector-muted">Listen to the complete preview and individual tracks before approving.</p>
+      <p class="inspector-muted">Listen to the full preview and individual page tracks before approving audio for rendering.</p>
+      {% if record is defined and record %}
+      <section class="inspector-section">
+        <h3>Status</h3>
+        <div class="inspector-property"><span>Approval</span><strong class="status-{{ 'done' if record.status == 'approved' else 'attention' }}">{{ record.status }}</strong></div>
+        {% if tracks is defined %}<div class="inspector-property"><span>Tracks</span><strong>{{ tracks|length }}</strong></div>{% endif %}
+      </section>
+      {% endif %}
       {% elif here == 'video' %}
-      <h2>Render</h2>
-      <p class="inspector-muted">The rendered episode appears in the workspace when available.</p>
+      <h2>Video render</h2>
+      <p class="inspector-muted">Review the rendered 1080p storytime episode before publishing to YouTube or Facebook.</p>
+      {% if record is defined and record %}
+      <section class="inspector-section">
+        <h3>Details</h3>
+        {% if record.duration is number %}<div class="inspector-property"><span>Duration</span><strong>{{ format_duration(record.duration) }}</strong></div>{% endif %}
+        {% if record.loudness %}<div class="inspector-property"><span>Loudness</span><strong>{{ '%.1f'|format(record.loudness.integrated_lufs) }} LUFS</strong></div>{% endif %}
+        <div class="inspector-property"><span>State</span><strong class="status-{{ 'done' if check == 'up_to_date' else 'attention' }}">{{ check|replace('_', ' ') }}</strong></div>
+      </section>
+      {% endif %}
+      {% elif here == 'youtube' %}
+      <h2>YouTube</h2>
+      <p class="inspector-muted">Write metadata and upload the finished video as a Private, made-for-kids video.</p>
+      {% if youtube is defined %}
+      <section class="inspector-section">
+        <h3>Status</h3>
+        <div class="inspector-property"><span>Connection</span><strong class="status-{{ 'done' if youtube.connection == 'connected' else 'attention' }}">{{ youtube.connection }}</strong></div>
+        <div class="inspector-property"><span>Upload</span><strong class="status-{{ 'done' if youtube.upload_state == 'current' else 'attention' }}">{{ youtube.upload_state|replace('_', ' ') }}</strong></div>
+      </section>
+      {% endif %}
+      {% elif here == 'facebook' %}
+      <h2>Facebook</h2>
+      <p class="inspector-muted">Publish a multi-photo teaser post that links families to your YouTube read-aloud.</p>
+      {% if facebook is defined %}
+      <section class="inspector-section">
+        <h3>Status</h3>
+        <div class="inspector-property"><span>Connection</span><strong class="status-{{ 'done' if facebook.connection == 'connected' else 'attention' }}">{{ facebook.connection }}</strong></div>
+        <div class="inspector-property"><span>Post</span><strong class="status-{{ 'done' if facebook.post_state == 'current' else 'attention' }}">{{ facebook.post_state|replace('_', ' ') }}</strong></div>
+      </section>
+      {% endif %}
+      {% elif here == 'editions' %}
+      <h2>Book editions</h2>
+      <p class="inspector-muted">Optional print and digital book production (PDF, EPUB, KDP print, web reader).</p>
+      {% if editions is defined %}
+      <section class="inspector-section">
+        <h3>Output</h3>
+        <div class="inspector-property"><span>Status</span><strong class="status-{{ tone_of(editions.state) }}">{{ state_word(editions.state)|lower }}</strong></div>
+        <div class="inspector-property"><span>Files</span><strong>{{ editions.files|length }}</strong></div>
+      </section>
+      {% endif %}
       {% else %}
-      <h2>Selection</h2>
-      <p class="inspector-muted">Choose a pipeline stage to focus its controls, or select a page to inspect its production status.</p>
+      <h2>Project overview</h2>
+      <p class="inspector-muted">{{ book.title }}</p>
+      <section class="inspector-section">
+        <h3>Pipeline</h3>
+        {% for s in pipeline_steps if s.key != 'book' %}
+        <a class="inspector-property" href="{{ s.href }}"><span>{{ s.label }}</span><strong class="status-{{ s.tone }}">{{ s.note or (state_word(s.state)|lower if s.state else '—') }}</strong></a>
+        {% endfor %}
+      </section>
+      {% if status is defined %}
+      <section class="inspector-section">
+        <h3>Next step</h3>
+        <p class="inspector-muted">{{ status.next_action }}</p>
+      </section>
+      {% endif %}
       {% endif %}
     </div>
   </aside>
@@ -91,12 +194,12 @@
   <div class="workspace-bottom-resize" data-resize="bottom" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize activity panel"></div>
   <section class="workspace-bottom" aria-label="Studio activity">
     <div class="bottom-tabs" role="tablist" aria-label="Activity views">
-      <button type="button" class="active" role="tab" aria-selected="true" data-bottom-tab="logs">Logs</button>
-      <button type="button" role="tab" aria-selected="false" data-bottom-tab="jobs">Jobs{% if running %}<span class="tab-count">1</span>{% endif %}</button>
-      <button type="button" role="tab" aria-selected="false" data-bottom-tab="problems">Problems</button>
-      <button type="button" role="tab" aria-selected="false" data-bottom-tab="outputs">Output files</button>
+      <button type="button" class="active" role="tab" aria-selected="true" data-bottom-tab="logs">{{ studio_icon('terminal') }}<span>Logs</span></button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="jobs">{{ studio_icon('activity') }}<span>Jobs</span>{% if running %}<span class="tab-count">1</span>{% endif %}</button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="problems">{{ studio_icon('alert') }}<span>Problems</span></button>
+      <button type="button" role="tab" aria-selected="false" data-bottom-tab="outputs">{{ studio_icon('folder') }}<span>Output files</span></button>
       <span class="bottom-fill"></span>
-      <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Collapse activity panel" title="Collapse activity panel">⌄</button>
+      <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Collapse activity panel" title="Collapse activity panel">{{ studio_icon('chevron_down') }}</button>
     </div>
     <div class="bottom-panel" id="activity-logs" role="tabpanel">
       {% if activity_job %}{{ job_log(activity_job, 'Recent job log', 'No output recorded.', 'activity-log') }}
@@ -113,13 +216,13 @@
     <div class="bottom-panel" id="activity-problems" role="tabpanel" hidden>
       {% set issues = pipeline_steps|selectattr('tone', 'in', ['attention', 'failed'])|list %}
       {% if issues %}
-      {% for issue in issues %}<div class="activity-row"><span class="problem-mark">!</span><strong>{{ issue.label }}</strong><span>{{ issue.note or state_word(issue.state) }}</span><a href="{{ issue.href }}">Open step →</a></div>{% endfor %}
+      {% for issue in issues %}<div class="activity-row"><span class="problem-mark">{{ studio_icon('alert') }}</span><strong>{{ issue.label }}</strong><span>{{ issue.note or state_word(issue.state) }}</span><a class="btn-outline btn-xs" href="{{ issue.href }}"><span>Open step</span>{{ studio_icon('arrow_right') }}</a></div>{% endfor %}
       {% else %}<p class="activity-empty">No pipeline issues reported.</p>{% endif %}
     </div>
     <div class="bottom-panel" id="activity-outputs" role="tabpanel" hidden>
       {% if editions is defined and editions.files %}
-      {% for file in editions.files %}<div class="activity-row"><span class="output-mark">↳</span><a href="/books/{{ book.slug }}/editions/{{ file.name }}"{% if file.name != 'index.html' %} download{% endif %}>{{ file.name }}</a><span class="activity-time">{{ human_size(file.size) }}</span></div>{% endfor %}
-      {% else %}<p class="activity-empty">Generated editions appear here after a build. <a href="/books/{{ book.slug }}#stage-build">Open Editions →</a></p>{% endif %}
+      {% for file in editions.files %}<div class="activity-row"><span class="output-mark">{{ studio_icon('file') }}</span><a href="/books/{{ book.slug }}/editions/{{ file.name }}"{% if file.name != 'index.html' %} download{% endif %}>{{ file.name }}</a><span class="activity-time">{{ human_size(file.size) }}</span></div>{% endfor %}
+      {% else %}<p class="activity-empty">Optional book editions (EPUB, PDF, web reader) appear here when built manually. <a class="btn-outline btn-xs" href="/books/{{ book.slug }}/editions"><span>Book editions</span>{{ studio_icon('arrow_right') }}</a></p>{% endif %}
     </div>
   </section>
 
@@ -127,7 +230,7 @@
     {% if running %}<span class="status-current is-running"><i></i>{{ running.label }} · {{ running.title }}</span><span data-elapsed="{{ running.elapsed }}">{{ format_duration(running.elapsed) }} elapsed</span>
     {% else %}<span class="status-current"><i></i>Studio ready</span>{% endif %}
     <span class="status-fill"></span>
-    <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Toggle activity panel" title="Toggle activity panel">⌃</button>
+    <button type="button" class="dock-collapse" data-collapse="bottom" aria-label="Toggle activity panel" title="Toggle activity panel">{{ studio_icon('chevron_up') }}</button>
   </footer>
 </main>
 {% endblock %}

@@ -114,3 +114,70 @@
 
   setTimeout(tick, 1000);
 })();
+
+(function () {
+  "use strict";
+
+  function bindSettingsShell(root, dialog) {
+    if (!root) return;
+    var tabs = Array.prototype.slice.call(root.querySelectorAll("[data-settings-tab]"));
+    var panes = Array.prototype.slice.call(root.querySelectorAll(".settings-pane"));
+    tabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        var name = tab.getAttribute("data-settings-tab");
+        tabs.forEach(function (t) {
+          var active = t === tab;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        panes.forEach(function (pane) {
+          pane.hidden = pane.id !== "settings-pane-" + name;
+        });
+      });
+    });
+    if (dialog) {
+      root.querySelectorAll("[data-close-settings]").forEach(function (btn) {
+        btn.addEventListener("click", function () { dialog.close(); });
+      });
+    }
+  }
+
+  // Standalone /settings page support
+  bindSettingsShell(document.querySelector(".settings-page-wrap [data-settings-shell]"), null);
+
+  var dialog = document.getElementById("settings-modal");
+  if (!dialog || typeof dialog.showModal !== "function") return;
+
+  dialog.addEventListener("click", function (event) {
+    if (event.target === dialog) dialog.close();
+  });
+
+  function openSettings(tab) {
+    var targetTab = tab || "library";
+    dialog.innerHTML = '<div class="settings-loading">Loading settings&hellip;</div>';
+    if (!dialog.open) dialog.showModal();
+    fetch("/settings?modal=1&tab=" + encodeURIComponent(targetTab), {
+      headers: { Accept: "text/html" }
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        return r.text();
+      })
+      .then(function (html) {
+        dialog.innerHTML = html;
+        bindSettingsShell(dialog.querySelector("[data-settings-shell]"), dialog);
+      })
+      .catch(function () {
+        dialog.close();
+        window.location.href = "/settings?tab=" + encodeURIComponent(targetTab);
+      });
+  }
+
+  document.addEventListener("click", function (event) {
+    var trigger = event.target.closest && event.target.closest("[data-open-settings]");
+    if (!trigger) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    openSettings(trigger.getAttribute("data-open-settings") || "library");
+  });
+})();

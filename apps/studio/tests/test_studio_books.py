@@ -418,7 +418,7 @@ def test_status_approved_then_rendered_then_out_of_date(tmp_path, monkeypatch):
     assert re_.main(cli_args(world, "--sfx-dir", str(paths.sfx_dir)), run=FakeRunner()) == 0
     status = status_of(paths, book)
     assert states(status) == ("done", "approved", "done")
-    assert status["next_action"] == "Build book"  # spec 019: the editions come after the video
+    assert status["next_action"] == "Watch video"  # editions are optional manual builds
 
     picture(world["folder"].illustrations / "page_02.png", (9, 9, 9))
     status = status_of(paths, book)

@@ -1,0 +1,213 @@
+{% from "_macros.html" import studio_icon %}
+<div class="settings-shell" data-settings-shell>
+  <header class="settings-header">
+    <div>
+      <h2>Settings</h2>
+      <p class="settings-sub">Library paths and connected publishing channels.</p>
+    </div>
+    {% if is_modal %}
+    <button type="button" class="settings-close" data-close-settings aria-label="Close settings" title="Close">{{ studio_icon('close') }}</button>
+    {% endif %}
+  </header>
+  {% if notice %}<div class="notice info compact settings-banner"><p>{{ notice }}</p></div>{% endif %}
+  {% if error %}<div class="notice warn compact settings-banner"><p>{{ error }}</p></div>{% endif %}
+  <div class="settings-body">
+    <nav class="settings-nav" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" class="settings-tab{% if active_tab == 'library' %} active{% endif %}" aria-selected="{{ 'true' if active_tab == 'library' else 'false' }}" data-settings-tab="library">
+        <span class="settings-tab-name">{{ studio_icon('folder') }}<span>Library</span></span>
+        <span class="settings-tab-meta">{{ library.book_count }} book{{ '' if library.book_count == 1 else 's' }}</span>
+      </button>
+      {% set connected_channels = (1 if youtube.channel and youtube.state != 'reconnect_needed' else 0) + (1 if facebook.page and facebook.state != 'reconnect_needed' else 0) %}
+      <button type="button" role="tab" class="settings-tab{% if active_tab == 'channels' %} active{% endif %}" aria-selected="{{ 'true' if active_tab == 'channels' else 'false' }}" data-settings-tab="channels">
+        <span class="settings-tab-name">{{ studio_icon('channels') }}<span>Channels</span></span>
+        <span class="settings-tab-meta">{{ connected_channels }} connected</span>
+      </button>
+    </nav>
+
+    <div class="settings-panes">
+      <section class="settings-pane" id="settings-pane-library" role="tabpanel"{% if active_tab != 'library' %} hidden{% endif %}>
+        <section class="settings-card" id="library-location">
+          <div class="stage-title">
+            <h3>Books library</h3>
+            {% if library.exists %}<span class="state t-done">{{ library.book_count }} book{{ '' if library.book_count == 1 else 's' }}</span>{% else %}<span class="state t-attention">Folder not created yet</span>{% endif %}
+          </div>
+          <p class="small muted">Configure where books, story drafts, and studio job logs live outside the repository.</p>
+          <dl class="facts settings-facts">
+            <dt>Active books folder</dt><dd><code>{{ library.books_dir }}</code></dd>
+            <dt>Drafts folder</dt><dd><code>{{ library.drafts_dir }}</code></dd>
+            <dt>Studio state</dt><dd><code>{{ library.studio_dir }}</code></dd>
+            <dt>Resolved from</dt><dd>{{ library.source_label }} (<code>{{ library.detail }}</code>)</dd>
+            <dt>Settings file</dt><dd><code>{{ library.settings_file }}</code></dd>
+          </dl>
+          {% if library.override_note %}
+          <p class="small muted">{{ library.override_note }}</p>
+          {% endif %}
+          <form method="post" action="/settings/books-dir" class="stack settings-form">
+            <div class="field">
+              <label for="books-dir-input">Saved books folder (<code>settings.json</code>)</label>
+              <input id="books-dir-input" type="text" name="books_dir" value="{{ library.saved_books_dir }}" placeholder="{{ library.default_books_dir }}" spellcheck="false" autocomplete="off">
+              <p class="small muted">Precedence: <code>--books-dir</code> CLI flag &gt; <code>KIDDO_BOOKS_DIR</code> env / <code>.env</code> &gt; this saved setting &gt; default (<code>{{ library.default_books_dir }}</code>).</p>
+            </div>
+            <div class="controls">
+              <button type="submit"{% if busy %} disabled{% endif %}>Save library path</button>
+              {% if busy %}<span class="reason">{{ busy }}</span>{% endif %}
+            </div>
+          </form>
+          {% if library.saved_books_dir %}
+          <form method="post" action="/settings/books-dir" class="inline" style="margin-top: 8px;">
+            <input type="hidden" name="books_dir" value="">
+            <button class="secondary" type="submit"{% if busy %} disabled{% endif %}>Reset to default</button>
+          </form>
+          {% endif %}
+        </section>
+      </section>
+
+      <section class="settings-pane" id="settings-pane-channels" role="tabpanel"{% if active_tab != 'channels' %} hidden{% endif %}>
+        <p class="small muted settings-intro">Connect publishing channels for the whole Studio. Uploads and posts are always triggered manually per book.</p>
+
+        {% set yt = youtube %}
+        <section class="settings-card channel-card" id="settings-youtube">
+          <div class="channel-head">
+            <div class="channel-title">
+              <span class="channel-badge ch-youtube" aria-hidden="true">{{ studio_icon('youtube') }}</span>
+              <div>
+                <h3>YouTube</h3>
+                <p class="small muted">Full 1080p read-aloud videos (starts Private, made for kids).</p>
+              </div>
+            </div>
+            {% if yt.state == "reconnect_needed" %}<span class="state t-attention">Reconnect needed</span>
+            {% elif yt.channel %}<span class="state t-done">Connected</span>
+            {% elif yt.client_ok %}<span class="state t-idle">Not connected</span>
+            {% else %}<span class="state t-attention">Setup needed</span>{% endif %}
+          </div>
+
+          {% if yt.state == "reconnect_needed" %}
+          <p class="small strong">{{ yt.reconnect_reason }}. Uploads stay off until you reconnect.</p>
+          {% endif %}
+          {% if yt.check_note %}<p class="small muted">{{ yt.check_note }}.</p>{% endif %}
+
+          {% if yt.channel %}
+          <dl class="facts settings-facts">
+            <dt>Channel</dt><dd>{{ yt.channel.title }}</dd>
+            <dt>Channel id</dt><dd><code>{{ yt.channel.id }}</code></dd>
+            <dt>Connected at</dt><dd>{{ yt.channel.connected_at }}</dd>
+          </dl>
+          <details class="more">
+            <summary>Disconnect channel</summary>
+            <form method="post" action="/youtube/disconnect" class="inline">
+              <label class="check"><input type="checkbox" name="confirm" value="1" required> Forget this channel's access (revoked with Google)</label>
+              <button class="secondary" type="submit">Disconnect</button>
+            </form>
+          </details>
+          {% endif %}
+
+          {% if not yt.channel or yt.state == "reconnect_needed" %}
+            {% if yt.client_ok %}
+            <div class="controls">
+              <form method="post" action="/youtube/connect" class="inline">
+                <button type="submit">Connect channel</button>
+              </form>
+              <span class="reason">Google asks for upload and read-only channel access.</span>
+            </div>
+            {% else %}
+            <p class="small muted">No usable OAuth client found ({{ yt.client_reason }}). Create a Google Cloud desktop OAuth client with YouTube Data API enabled and save its JSON as <code>{{ yt.client_file }}</code>.</p>
+            {% endif %}
+          {% endif %}
+        </section>
+
+        {% set fb = facebook %}
+        <section class="settings-card channel-card" id="settings-facebook">
+          <div class="channel-head">
+            <div class="channel-title">
+              <span class="channel-badge ch-facebook" aria-hidden="true">{{ studio_icon('facebook') }}</span>
+              <div>
+                <h3>Facebook Page</h3>
+                <p class="small muted">Multi-photo story teasers redirecting families to YouTube.</p>
+              </div>
+            </div>
+            {% if fb.state == "reconnect_needed" %}<span class="state t-attention">Reconnect needed</span>
+            {% elif fb.page %}<span class="state t-done">Connected</span>
+            {% elif fb.client_ok %}<span class="state t-idle">Not connected</span>
+            {% else %}<span class="state t-attention">Setup needed</span>{% endif %}
+          </div>
+
+          {% if fb.state == "reconnect_needed" %}
+          <p class="small strong">{{ fb.reconnect_reason }}. Publishing stays off until you reconnect.</p>
+          {% endif %}
+          {% if fb.check_note %}<p class="small muted">{{ fb.check_note }}.</p>{% endif %}
+
+          {% if facebook_choices %}
+          <form method="post" action="/facebook/select" class="stack settings-form" id="facebook-picker">
+            <label>Choose which Facebook Page to connect
+              <select name="page_id" required>
+                {% for choice in facebook_choices %}
+                <option value="{{ choice.id }}">{{ choice.name }} ({{ choice.id }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <div class="controls">
+              <button type="submit">Use selected Page</button>
+            </div>
+          </form>
+          {% endif %}
+
+          {% if fb.page %}
+          <dl class="facts settings-facts">
+            <dt>Page</dt><dd>{{ fb.page.name }}</dd>
+            <dt>Page id</dt><dd><code>{{ fb.page.id }}</code></dd>
+            <dt>Connected at</dt><dd>{{ fb.page.connected_at }}</dd>
+          </dl>
+          <details class="more">
+            <summary>Disconnect Page</summary>
+            <form method="post" action="/facebook/disconnect" class="inline">
+              <label class="check"><input type="checkbox" name="confirm" value="1" required> Forget this Page's access (revoked with Facebook)</label>
+              <button class="secondary" type="submit">Disconnect</button>
+            </form>
+          </details>
+          {% endif %}
+
+          {% if not fb.page or fb.state == "reconnect_needed" %}
+            {% if fb.client_ok %}
+            <div class="controls">
+              <form method="post" action="/facebook/connect" class="inline">
+                <button type="submit">Connect page</button>
+              </form>
+              <span class="reason">Facebook asks for Page list, engagement and post management access.</span>
+            </div>
+            {% else %}
+            <p class="small muted">No usable Meta App client found ({{ fb.client_reason }}). Create a Meta App with Facebook Login (redirect URI <code>https://127.0.0.1:7001/facebook/callback</code>, run Studio with <code>--https</code>) and save <code>{"app_id": "...", "app_secret": "..."}</code> as <code>{{ fb.client_file }}</code>.</p>
+            {% endif %}
+          {% endif %}
+        </section>
+
+        <div class="channel-upcoming-grid">
+          <section class="settings-card channel-card is-upcoming" id="settings-instagram">
+            <div class="channel-head">
+              <div class="channel-title">
+                <span class="channel-badge ch-instagram" aria-hidden="true">{{ studio_icon('instagram') }}</span>
+                <div>
+                  <h3>Instagram</h3>
+                  <p class="small muted">Reels &amp; illustrated carousel teasers.</p>
+                </div>
+              </div>
+              <span class="state t-idle">Coming soon</span>
+            </div>
+          </section>
+
+          <section class="settings-card channel-card is-upcoming" id="settings-tiktok">
+            <div class="channel-head">
+              <div class="channel-title">
+                <span class="channel-badge ch-tiktok" aria-hidden="true">{{ studio_icon('tiktok') }}</span>
+                <div>
+                  <h3>TikTok</h3>
+                  <p class="small muted">Short vertical storytime video clips.</p>
+                </div>
+              </div>
+              <span class="state t-idle">Coming soon</span>
+            </div>
+          </section>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
