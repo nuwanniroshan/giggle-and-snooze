@@ -21,7 +21,11 @@
     <span><strong>{{ book.title }}</strong><small>Open book library</small></span><span class="chevron" aria-hidden="true">⌄</span>
   </a>
   <span class="toolbar-separator" aria-hidden="true"></span>
-  <a class="studio-action primary" href="{{ next_step.href if next_step else '/books/' ~ book.slug }}">Open next step <span aria-hidden="true">→</span></a>
+  {% if next_step %}
+  <a class="studio-action primary" href="{{ next_step.href }}">Open next step <span aria-hidden="true">→</span></a>
+  {% else %}
+  <a class="studio-action primary" href="/books/{{ book.slug }}/video">Watch video <span aria-hidden="true">→</span></a>
+  {% endif %}
   <a class="studio-action secondary" href="/books/{{ book.slug }}#autopilot">Autopilot</a>
   {% if running %}<form method="post" action="/jobs/stop" class="inline"><button class="studio-action stop" type="submit">Stop</button></form>
   {% else %}<button class="studio-action stop" type="button" disabled>Stop</button>{% endif %}
@@ -43,7 +47,7 @@
     <a href="/settings" aria-label="Settings" title="Settings">{{ studio_icon('settings') }}</a>
   </nav>
 
-  {{ book_side(book, here, pipeline_steps, row.page_number if row is defined else none, rows if rows is defined else none) }}
+  {{ book_side(book, here, pipeline_steps, row.page_number if row is defined else none, rows if rows is defined else none, editions if editions is defined else none) }}
   <div class="workspace-resize resize-left" data-resize="left" role="separator" aria-orientation="vertical" aria-label="Resize pipeline panel" tabindex="0"></div>
 
   <section class="studio-workspace">
@@ -119,7 +123,7 @@
     <div class="bottom-panel" id="activity-outputs" role="tabpanel" hidden>
       {% if editions is defined and editions.files %}
       {% for file in editions.files %}<div class="activity-row"><span class="output-mark">↳</span><a href="/books/{{ book.slug }}/editions/{{ file.name }}"{% if file.name != 'index.html' %} download{% endif %}>{{ file.name }}</a><span class="activity-time">{{ human_size(file.size) }}</span></div>{% endfor %}
-      {% else %}<p class="activity-empty">Generated editions appear here after a build. <a href="/books/{{ book.slug }}#stage-build">Open Editions →</a></p>{% endif %}
+      {% else %}<p class="activity-empty">Optional book editions (EPUB, PDF, web reader) appear here when built manually. <a href="/books/{{ book.slug }}#stage-build">Book editions →</a></p>{% endif %}
     </div>
   </section>
 

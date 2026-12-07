@@ -1,11 +1,12 @@
-"""Autopilot: carry a book from a chosen idea to a finished video and editions (spec 021).
+"""Autopilot: carry a book from a chosen idea to a finished video (spec 021).
 
-    python -m video_pipeline.autopilot (--book SLUG | --draft ID) [--root R] [--no-editions]
+    python -m video_pipeline.autopilot (--book SLUG | --draft ID) [--root R] [--with-editions]
 
 The stages run one at a time, in this order, each as a child process with exactly the argv the
 studio uses (`jobs.stage_command`, FR-1): paint (which also plans each page) -> plan -> cut layers
--> script -> automatic review mark -> voices -> automatic approval -> camera grounding -> render -> build editions.
-With `--no-editions` the run finishes after the video and never calls build_book.py.
+-> script -> automatic review mark -> voices -> automatic approval -> camera grounding -> render.
+Book editions (EPUB/PDFs) are optional and skipped by default; pass `--with-editions` to also run
+build_book.py after the video.
 A stage that is already done and up to date is skipped (AC-2.2), so a new run resumes at the first
 unfinished stage (AC-4.2). The first failure stops the run with the stage and the reason; nothing
 later starts (AC-4.1). With `--draft`, the draft's blueprint and story are written first, then the
@@ -455,7 +456,7 @@ def _run_steps(
     record: RunRecord,
     run_child: RunChild,
     *,
-    editions: bool = True,
+    editions: bool = False,
 ) -> int:
     book = sb.get_book(paths, slug)
     if book is None:
@@ -506,7 +507,7 @@ def run(
     *,
     run_child: RunChild = _run_child,
     job_id: str | None = None,
-    editions: bool = True,
+    editions: bool = False,
 ) -> int:
     """Run every unfinished stage of book `slug` in order; 0 when all are done, 1 on the first
     failure, 143 when stopped. The run file says which stage and why."""
@@ -523,7 +524,7 @@ def run_draft(
     *,
     run_child: RunChild = _run_child,
     job_id: str | None = None,
-    editions: bool = True,
+    editions: bool = False,
 ) -> int:
     """Write the draft's blueprint and story (unless it is ready), create the book (no draft
     review stop, AC-1.1), then run the book's stages."""
@@ -573,7 +574,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="project root")
     parser.add_argument("--books-dir", type=Path, default=None, help="books library folder")
     parser.add_argument(
-        "--no-editions", action="store_true", help="stop after the video; do not build EPUB/PDFs"
+        "--with-editions",
+        action="store_true",
+        help="also build EPUB/PDF book editions after rendering the video",
+    )
+    parser.add_argument(
+        "--no-editions",
+        action="store_true",
+        help="stop after the video; do not build EPUB/PDFs (default)",
     )
     return parser.parse_args(argv)
 
@@ -583,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _on_sigterm)
     paths = sb.StudioPaths(Path(args.root), args.books_dir)
     job_id = os.environ.get("KIDDO_JOB_ID") or None
-    editions = not args.no_editions
+    editions = bool(args.with_editions and not args.no_editions)
     if args.draft:
         return run_draft(paths, args.draft, job_id=job_id, editions=editions)
     return run(paths, args.book, job_id=job_id, editions=editions)

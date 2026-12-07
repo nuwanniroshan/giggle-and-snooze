@@ -26,7 +26,7 @@
 {% endif %}
 </svg>
 {%- endmacro %}
-{% macro book_side(book, here=None, steps=None, selected_page=None, page_rows=None) -%}
+{% macro book_side(book, here=None, steps=None, selected_page=None, page_rows=None, editions=None) -%}
 {% set steps = steps if steps is not none else flow_steps(book) %}
 <aside class="book-side">
   <div class="dock-title"><span data-panel-title>Pipeline</span><button type="button" class="dock-collapse" data-collapse="left" aria-label="Collapse pipeline panel" title="Collapse panel">‹</button></div>
@@ -61,6 +61,11 @@
       <li class="lane-publish{% if here in ('youtube', 'facebook') %} is-selected{% endif %}">
         <a href="/books/{{ book.slug }}#stage-youtube"{% if here in ('youtube', 'facebook') %} aria-current="page"{% endif %}>
           <span class="dot t-idle" aria-hidden="true"></span><span class="nav-label">Publish</span><span class="nav-state">YouTube · Facebook</span>
+        </a>
+      </li>
+      <li class="lane-editions">
+        <a href="/books/{{ book.slug }}#stage-build">
+          <span class="dot t-{{ tone_of(editions.state) if editions and editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') else 'idle' }}" aria-hidden="true"></span><span class="nav-label">Book editions</span><span class="nav-state">{% if editions and editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') %}{{ state_word(editions.state)|lower|capitalize }}{% else %}Optional{% endif %}</span>
         </a>
       </li>
       </ol>

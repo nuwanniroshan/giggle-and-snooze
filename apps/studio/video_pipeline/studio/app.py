@@ -409,7 +409,6 @@ class Studio:
             ("audio", "Voices", f"{base}/audio", status["voices"]["state"], None),
             ("animation", "Animation", f"{base}/animation", animation["state"], animation["note"]),
             ("video", "Video", f"{base}/video", status["video"]["state"], None),
-            ("editions", "Editions", f"{base}#stage-build", status["editions"]["state"], None),
         ]
         required = [(k, st) for k, _l, _h, st, _n in stages if k not in ("animation", "pictures")]
         current = next((k for k, st in required if st not in ("done", "approved")), None)

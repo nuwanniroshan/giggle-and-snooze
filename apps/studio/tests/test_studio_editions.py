@@ -195,7 +195,7 @@ def test_a_stray_old_png_does_not_make_fresh_editions_stale(studio):
     assert editions(s)["state"] == "done"
 
 
-def test_status_has_editions_and_next_action_builds_after_the_video(studio, monkeypatch):
+def test_status_has_editions_and_next_action_watches_video_without_building(studio, monkeypatch):
     s = studio()
     status = sb.stage_status(s.paths, s.book(), no_jobs)
     assert status["editions"]["state"] == "not_started"
@@ -204,7 +204,7 @@ def test_status_has_editions_and_next_action_builds_after_the_video(studio, monk
     monkeypatch.setattr(sb, "_script_state", lambda *_a: done)
     monkeypatch.setattr(sb, "_voices_state", lambda *_a: {"state": "approved", "detail": ""})
     monkeypatch.setattr(sb, "_video_state", lambda *_a: done)
-    assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Build book"
+    assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Watch video"
     write_editions(s, age=5)
     assert sb.stage_status(s.paths, s.book(), no_jobs)["next_action"] == "Watch video"
 
@@ -262,11 +262,14 @@ def test_book_page_lists_editions_with_sizes(studio):  # AC-2.1
     assert f'href="/books/{PILOT_SLUG}/editions/index.html" target="_blank"' in html
 
 
-def test_flow_strip_has_an_editions_step(studio):
+def test_flow_strip_ends_at_video_and_editions_is_optional(studio):
     s = studio()
     steps = s.app.state.studio.flow_steps(s.book())
-    assert [st["key"] for st in steps][-2:] == ["video", "editions"]
-    assert steps[-1]["href"] == f"/books/{PILOT_SLUG}#stage-build"
+    assert steps[-1]["key"] == "video"
+    assert "editions" not in [st["key"] for st in steps]
+    html = s.client.get(f"/books/{PILOT_SLUG}").text
+    assert f'href="/books/{PILOT_SLUG}#stage-build"' in html
+    assert "Optional" in text_of(html)
 
 
 # --- Phase 4: downloads and the flipbook (FR-4; AC-2.1, AC-2.4) -------------------------------
