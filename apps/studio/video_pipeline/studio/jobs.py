@@ -305,7 +305,12 @@ class JobRunner:
         """Release the studio lock (a running job is not stopped; see `stop`). Idempotent."""
         fd, self._lock_fd = self._lock_fd, None
         if fd is not None:
-            os.close(fd)  # closing the only descriptor releases the flock
+            if os.name == "nt":
+                with contextlib.suppress(OSError):
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            with contextlib.suppress(OSError):
+                os.close(fd)  # closing the only descriptor releases the flock
 
     def __del__(self) -> None:
         with contextlib.suppress(Exception):

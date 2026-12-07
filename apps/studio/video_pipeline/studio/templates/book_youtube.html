@@ -1,0 +1,193 @@
+{% extends "book_base.html" %}
+{% from "_macros.html" import problem_list, studio_icon %}
+{% set here = 'youtube' %}
+{% block title %}YouTube: {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% set y = youtube %}
+{% if y.upload_state == 'current' %}<span class="state t-done">On YouTube (Private)</span>
+{% elif y.upload_state == 'older_cut' %}<span class="state t-attention">Older cut</span>
+{% elif y.upload_state == 'not_found' %}<span class="state strong">Not found</span>
+{% else %}<span class="state t-idle">Not uploaded</span>{% endif %}
+{% if y.connection == 'connected' %}<span class="workspace-pill">{{ y.channel.title }}</span>{% endif %}
+{% endblock %}
+{% block stage_actions %}
+<a class="studio-action secondary" href="/youtube" data-open-settings="channels">{{ studio_icon('sliders') }}<span>Channel settings</span></a>
+{% if youtube.last_upload and youtube.connection == 'connected' %}
+<form method="post" action="/books/{{ book.slug }}/youtube/check" class="inline">
+  <button class="studio-action secondary" type="submit">Check on YouTube</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% set y = youtube %}
+{% set cover = cover_url(book) %}
+
+<div class="publish-page" id="youtube">
+  {% if not video_done %}
+  <section class="publish-banner is-info">
+    <div class="publish-banner-copy">
+      <strong>Video not rendered yet</strong>
+      <p class="small muted">Finish the story and render the 1080p video before uploading to YouTube.</p>
+    </div>
+    <a class="btn-outline" href="/books/{{ book.slug }}/video"><span>Open video</span>{{ studio_icon('arrow_right') }}</a>
+  </section>
+  {% endif %}
+
+  {% if y.error %}
+  <section class="notice compact"><p class="strong">{{ y.error }}</p></section>
+  {% endif %}
+
+  {% if y.uploading %}
+  {% set pct = y.percent if y.percent is not none else 0 %}
+  <section class="publish-progress">
+    <div class="publish-progress-head">
+      <span class="state t-running">Uploading: {{ pct }}%</span>
+      <span class="small muted">Uploading video to YouTube&hellip;</span>
+    </div>
+    <div class="publish-progress-track"><span style="width: {{ pct }}%"></span></div>
+  </section>
+  {% endif %}
+
+  {% if y.last_upload %}
+  {% set u = y.last_upload %}
+  <section class="publish-record{% if y.upload_state == 'not_found' %} is-bad{% elif y.upload_state == 'older_cut' %} is-warn{% else %} is-ok{% endif %}">
+    <span class="channel-badge ch-youtube" aria-hidden="true">{{ studio_icon('youtube') }}</span>
+    <div class="publish-record-body">
+      <div class="publish-record-title">
+        {% if y.upload_state == 'not_found' %}
+        <strong class="strong">The video was not found on YouTube</strong>
+        <span class="small muted">(not found on YouTube; the record is kept)</span>
+        {% else %}
+        <strong>On YouTube (Private)</strong>
+        <span class="small muted">on {{ u.channel_title }} &middot; {{ u.uploaded_at }}</span>
+        {% endif %}
+        {% if y.upload_state == 'older_cut' %}<span class="state t-attention">YouTube has an older cut</span>{% endif %}
+      </div>
+      <div class="publish-record-meta">
+        <a class="publish-url mono" href="{{ u.url }}" target="_blank" rel="noopener">{{ u.url }}</a>
+        {% if y.uploads_count > 1 %}<span class="small muted">&middot; {{ y.uploads_count }} uploads recorded for this book.</span>{% endif %}
+      </div>
+      {% if u.warnings %}{{ problem_list(u.warnings) }}{% endif %}
+    </div>
+    <a class="btn-outline btn-xs" href="{{ u.url }}" target="_blank" rel="noopener"><span>Open</span>{{ studio_icon('external') }}</a>
+  </section>
+  {% endif %}
+
+  <div class="publish-layout">
+    <div class="publish-main">
+      <section class="publish-card">
+        <header class="publish-card-head">
+          <div class="publish-card-title">
+            <span class="channel-badge ch-youtube" aria-hidden="true">{{ studio_icon('youtube') }}</span>
+            <div>
+              <h2>Video metadata</h2>
+              <p class="small muted">{% if y.text and y.text.written_by %}Written by {{ y.text.written_by }}{% if y.text.written_at %} &middot; {{ y.text.written_at }}{% endif %}{% else %}Title, description, chapters, and discovery tags for this episode.{% endif %}</p>
+            </div>
+          </div>
+          {% if y.text %}
+          <details class="more">
+            <summary>Rewrite YouTube text</summary>
+            <form method="post" action="/books/{{ book.slug }}/run/youtube_text" class="inline">
+              <label class="check"><input type="checkbox" name="confirm" value="1" required{% if y.write_blocked %} disabled{% endif %}> Replace the YouTube text (the old file is kept as a backup)</label>
+              <button class="secondary" type="submit"{% if y.write_blocked %} disabled{% endif %}>Rewrite YouTube text</button>
+            </form>
+          </details>
+          {% endif %}
+        </header>
+
+        <div class="publish-card-body">
+          {% if y.text %}
+          <form method="post" action="/books/{{ book.slug }}/youtube/text" class="stack publish-form">
+            <label class="field">
+              <span class="field-row"><span>Title</span><span class="muted small">Max 100 characters</span></span>
+              <input type="text" name="title" value="{{ y.text.title or '' }}" maxlength="100" required{% if y.job_running %} disabled{% endif %}>
+            </label>
+            <label class="field">
+              <span>Description</span>
+              <textarea name="description" rows="7" required{% if y.job_running %} disabled{% endif %}>{{ y.text.description or '' }}</textarea>
+            </label>
+            <label class="field">
+              <span>Tags (comma-separated)</span>
+              <input type="text" name="tags" value="{{ (y.text.tags or [])|join(', ') }}"{% if y.job_running %} disabled{% endif %}>
+            </label>
+            {{ problem_list(y.text_problems, 'youtube') }}
+            <div class="publish-form-foot">
+              <button class="secondary" type="submit"{% if y.job_running %} disabled{% endif %}>Save YouTube text</button>
+              {% if y.write_blocked %}<span class="reason">{{ y.write_blocked }}</span>{% endif %}
+            </div>
+          </form>
+          {% if y.description %}
+          <details class="more publish-preview-details">
+            <summary>Full description as uploaded</summary>
+            <pre class="log">{{ y.description }}</pre>
+          </details>
+          {% endif %}
+          {% else %}
+          <div class="publish-empty">
+            <span class="channel-badge ch-youtube" aria-hidden="true">{{ studio_icon('youtube') }}</span>
+            <h3>Generate YouTube metadata</h3>
+            <p class="small muted">Draft a child-friendly title, chaptered description, and tags from the finished story.</p>
+            <form method="post" action="/books/{{ book.slug }}/run/youtube_text" class="inline">
+              <button type="submit"{% if y.write_blocked %} disabled{% endif %}>Write YouTube text</button>
+            </form>
+            {% if y.write_blocked %}<p class="reason">{{ y.write_blocked }}</p>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <aside class="publish-rail">
+      <section class="publish-card yt-preview-card">
+        <div class="yt-preview-thumb">
+          {% if cover %}
+          <img src="{{ cover }}" alt="" width="640" height="360">
+          {% else %}
+          <span class="yt-preview-blank">{{ book.title }}</span>
+          {% endif %}
+          <span class="yt-preview-pill">Private &middot; Made for kids</span>
+        </div>
+        <div class="yt-preview-meta">
+          <strong class="yt-preview-title">{{ y.text.title if y.text and y.text.title else book.title }}</strong>
+          <div class="yt-preview-channel">
+            {% if y.connection == 'connected' %}
+            <span class="status-dot is-ok"></span>
+            <span>{{ y.channel.title }}</span>
+            {% else %}
+            <span class="status-dot is-warn"></span>
+            <span>Not connected</span>
+            <a class="btn-outline btn-xs" href="/youtube" data-open-settings="channels">Connect channel</a>
+            {% endif %}
+          </div>
+        </div>
+      </section>
+
+      <section class="publish-card">
+        <header class="publish-card-head">
+          <div class="publish-card-title">
+            <div>
+              <h2>Upload to YouTube</h2>
+              <p class="small muted">Always starts Private so you can review in YouTube Studio.</p>
+            </div>
+          </div>
+        </header>
+        <div class="publish-card-body">
+          {% if y.summary %}
+          <ul class="publish-checklist">
+            {% for line in y.summary %}<li>{{ line }}</li>{% endfor %}
+          </ul>
+          {% endif %}
+          <form method="post" action="/books/{{ book.slug }}/run/youtube_upload" class="stack publish-submit">
+            <label class="check publish-confirm">
+              <input type="checkbox" name="confirm" value="1" required{% if y.upload_blocked %} disabled{% endif %}>
+              <span>Upload as a new Private video, made for kids</span>
+            </label>
+            <button class="publish-cta{% if y.upload_blocked or y.last_upload %} secondary{% endif %}" type="submit"{% if y.upload_blocked %} disabled{% endif %}>Upload to YouTube</button>
+            {% if y.upload_blocked %}<p class="reason">{{ y.upload_blocked }}</p>{% endif %}
+          </form>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

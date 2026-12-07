@@ -2,17 +2,21 @@
 {% from "_macros.html" import badge, tone_of, animation_controls %}
 {% set here = 'animation' %}
 {% block title %}Animation: {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% if rows %}
+<span class="workspace-pill">{{ rows|length }} pages</span>
+<span class="workspace-pill">{{ rows|selectattr('will_animate')|list|length }} animated</span>
+{% endif %}
+{% endblock %}
+{% block stage_actions %}
+{{ animation_controls(book, controls) }}
+{% endblock %}
 {% block content %}
-<div class="canvas-toolbar">
-  <span class="workspace-pill">{{ rows|length }} pages</span>
-  <span class="head-spacer"></span>{{ animation_controls(book, controls) }}
-</div>
-<p class="workspace-intro">Plan and cut the layers for each page, then ground the camera on its Q&amp;A subject.</p>
 {% if rows %}
 <ul class="pages-grid">
   {% for r in rows %}
   <li class="page-card{% if r.will_animate %} is-animated{% endif %}">
-    <div class="thumb-wrap"><img src="/media/{{ book.slug }}/thumb/{{ r.picture }}" alt="" loading="lazy" width="640" height="360"></div>
+    <a class="thumb-wrap" href="/books/{{ book.slug }}/animation/{{ r.page_number }}" tabindex="-1" aria-hidden="true"><img src="/media/{{ book.slug }}/thumb/{{ r.picture }}" alt="" loading="lazy" width="640" height="360"></a>
     <div class="info">
       <a href="/books/{{ book.slug }}/animation/{{ r.page_number }}">Page {{ r.page_number }}</a>
       <div class="badges">

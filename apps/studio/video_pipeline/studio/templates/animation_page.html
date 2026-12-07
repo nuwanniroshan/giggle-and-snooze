@@ -1,8 +1,25 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge, tone_of, animation_controls %}
+{% from "_macros.html" import badge, tone_of, animation_controls, studio_icon %}
 {% set here = 'animation' %}
 {% block title %}Page {{ row.page_number }} animation: {{ book.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ static_url('animation.css') }}">{% endblock %}
+{% block stage_meta %}
+{% if row.will_animate %}<span class="state t-done">animated</span>{% else %}<span class="state t-idle">still</span>{% endif %}
+<span class="state t-{{ tone_of(camera.state) }}">camera {{ camera.state }}</span>
+{% endblock %}
+{% block stage_actions %}
+<nav class="page-pager" aria-label="Page navigation">
+  {% if rows %}
+    {% set nums = rows|map(attribute='page_number')|list %}
+    {% set idx = nums.index(row.page_number) if row.page_number in nums else -1 %}
+    {% if idx > 0 %}<a class="studio-action secondary" href="/books/{{ book.slug }}/animation/{{ nums[idx - 1] }}">{{ studio_icon('chevron_left') }}<span>Page {{ nums[idx - 1] }}</span></a>{% endif %}
+    <a class="studio-action secondary" href="/books/{{ book.slug }}/animation">All pages</a>
+    {% if idx >= 0 and idx + 1 < nums|length %}<a class="studio-action secondary" href="/books/{{ book.slug }}/animation/{{ nums[idx + 1] }}"><span>Page {{ nums[idx + 1] }}</span>{{ studio_icon('chevron_right') }}</a>{% endif %}
+  {% else %}
+    <a class="studio-action secondary" href="/books/{{ book.slug }}/animation">All pages</a>
+  {% endif %}
+</nav>
+{% endblock %}
 {% block content %}
 <section class="panel">
   {% if row.detail %}<p class="strong">{{ row.detail }}</p>{% endif %}
@@ -125,7 +142,7 @@
   </p>
   {% if camera.state == 'current' or camera.subject %}
   <ul class="small">
-    <li>Box <span class="mono">{{ camera.box|list }}</span></li>
+    {% if camera.box %}<li>Box <span class="mono">{{ camera.box|list }}</span></li>{% endif %}
     {% if camera.target %}<li>Target <span class="mono">x {{ camera.target.x }}, y {{ camera.target.y }}, zoom {{ camera.target.zoom }}</span></li>{% else %}<li>No camera target (no Q&amp;A on this page)</li>{% endif %}
     <li>Captions on the <strong>{{ camera.band }}</strong> edge</li>
   </ul>
@@ -143,7 +160,7 @@
       <td><span class="swatch" style="background: {{ palette[loop.index0 % palette|length] }}"></span> <strong>{{ l.name }}</strong>{% if l.name in row.empty_layers %} <span class="state strong">empty</span>{% endif %}<br><span class="muted">{{ l.description }}</span></td>
       <td>{{ l.z }}</td>
       <td>{{ l.depth }}{% if l.support == 'grounded' %}<br><span class="muted">grounded</span>{% endif %}</td>
-      <td class="mono">{{ l.pivot|list }}</td>
+      <td class="mono">{% if l.pivot %}{{ l.pivot|list }}{% endif %}</td>
       <td>{% for m in l.motions %}<div>{{ m.type }} <span class="muted">amplitude</span> {{ m.amplitude }} <span class="muted">period</span> {{ m.period_s }} s <span class="muted">phase</span> {{ m.phase }}{% if m.direction %} <span class="muted">direction</span> {{ m.direction|list }}{% endif %}</div>{% else %}<span class="muted">still</span>{% endfor %}</td>
     </tr>
     {% endfor %}
@@ -159,7 +176,7 @@
     <thead><tr><th>Motion</th><th>Region</th><th>Amplitude</th><th>Period</th><th>Parameters</th></tr></thead>
     <tbody>{% for d in plan.details %}<tr>
       <td><strong>{{ d.type }}</strong>{% if d.description %}<br><span class="muted">{{ d.description }}</span>{% endif %}</td>
-      <td>{% if d.layer %}{% if d.layer in layer_colours %}<span class="swatch" style="background: {{ layer_colours[d.layer] }}"></span> {% endif %}layer <strong>{{ d.layer }}</strong>{% else %}static picture{% endif %}<br><span class="mono">{{ d.box|list }}</span></td>
+      <td>{% if d.layer %}{% if d.layer in layer_colours %}<span class="swatch" style="background: {{ layer_colours[d.layer] }}"></span> {% endif %}layer <strong>{{ d.layer }}</strong>{% else %}static picture{% endif %}{% if d.box %}<br><span class="mono">{{ d.box|list }}</span>{% endif %}</td>
       <td>{{ d.amplitude }}</td>
       <td>{{ d.period_s }} s</td>
       <td><span class="muted">phase</span> {{ d.phase }}{% if d.type in ('sway', 'flow') %}<br><span class="muted">direction</span> <span class="mono">{{ d.direction|list }}</span>{% elif d.type == 'blink' %}<br><span class="muted">angle</span> {{ d.angle_deg }}°{% endif %}</td>

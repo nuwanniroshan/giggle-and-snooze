@@ -1,0 +1,230 @@
+{% extends "book_base.html" %}
+{% from "_macros.html" import problem_list, studio_icon %}
+{% set here = 'facebook' %}
+{% block title %}Facebook: {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% set fb = facebook %}
+{% if fb.post_state == 'current' %}<span class="state t-done">On Facebook</span>
+{% elif fb.post_state == 'older_cut' %}<span class="state t-attention">Older cut</span>
+{% elif fb.post_state == 'not_found' %}<span class="state strong">Not found</span>
+{% else %}<span class="state t-idle">Not published</span>{% endif %}
+{% if fb.connection == 'connected' %}<span class="workspace-pill">{{ fb.page.name }}</span>{% endif %}
+{% endblock %}
+{% block stage_actions %}
+<a class="studio-action secondary" href="/facebook" data-open-settings="channels">{{ studio_icon('sliders') }}<span>Page settings</span></a>
+{% if facebook.last_post and facebook.connection == 'connected' %}
+<form method="post" action="/books/{{ book.slug }}/facebook/check" class="inline">
+  <button class="studio-action secondary" type="submit">Check on Facebook</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% set fb = facebook %}
+
+<div class="publish-page" id="facebook">
+  {% if not video_done %}
+  <section class="publish-banner is-info">
+    <div class="publish-banner-copy">
+      <strong>Video not rendered yet</strong>
+      <p class="small muted">Finish the story, render the video, and upload to YouTube before publishing a Facebook teaser.</p>
+    </div>
+    <div class="controls">
+      <a class="btn-outline" href="/books/{{ book.slug }}/video"><span>Open video</span>{{ studio_icon('arrow_right') }}</a>
+      <a class="btn-outline" href="/books/{{ book.slug }}/youtube"><span>YouTube</span>{{ studio_icon('arrow_right') }}</a>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if fb.error %}
+  <section class="notice compact"><p class="strong">{{ fb.error }}</p></section>
+  {% endif %}
+
+  {% if fb.publishing %}
+  {% set pct = fb.percent if fb.percent is not none else 0 %}
+  <section class="publish-progress">
+    <div class="publish-progress-head">
+      <span class="state t-running">Publishing: {{ pct }}%</span>
+      <span class="small muted">Uploading teaser cards to Facebook&hellip;</span>
+    </div>
+    <div class="publish-progress-track"><span style="width: {{ pct }}%"></span></div>
+  </section>
+  {% endif %}
+
+  {% if fb.last_post %}
+  {% set p = fb.last_post %}
+  <section class="publish-record{% if fb.post_state == 'not_found' %} is-bad{% elif fb.post_state == 'older_cut' %} is-warn{% else %} is-ok{% endif %}">
+    <span class="channel-badge ch-facebook" aria-hidden="true">{{ studio_icon('facebook') }}</span>
+    <div class="publish-record-body">
+      <div class="publish-record-title">
+        {% if fb.post_state == 'not_found' %}
+        <strong class="strong">The post was not found on Facebook</strong>
+        <span class="small muted">(not found on Facebook; the record is kept)</span>
+        {% else %}
+        <strong>On Facebook</strong>
+        <span class="small muted">on {{ p.page_name }} &middot; {{ p.published_at }}</span>
+        {% endif %}
+        {% if fb.post_state == 'older_cut' %}<span class="state t-attention">Facebook has an older cut or YouTube link</span>{% endif %}
+      </div>
+      <div class="publish-record-meta">
+        <a class="publish-url mono" href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>
+        {% if fb.posts_count > 1 %}<span class="small muted">&middot; {{ fb.posts_count }} posts recorded for this book.</span>{% endif %}
+      </div>
+      {% if p.warnings %}{{ problem_list(p.warnings) }}{% endif %}
+    </div>
+    <a class="btn-outline btn-xs" href="{{ p.url }}" target="_blank" rel="noopener"><span>Open</span>{{ studio_icon('external') }}</a>
+  </section>
+  {% endif %}
+
+  <div class="publish-layout">
+    <div class="publish-main">
+      <section class="publish-card">
+        <header class="publish-card-head">
+          <div class="publish-card-title">
+            <span class="channel-badge ch-facebook" aria-hidden="true">{{ studio_icon('facebook') }}</span>
+            <div>
+              <h2>Facebook teaser post</h2>
+              <p class="small muted">{% if fb.text and fb.text.written_by %}Written by {{ fb.text.written_by }}{% if fb.text.written_at %} &middot; {{ fb.text.written_at }}{% endif %}{% else %}Multi-photo story teaser linking families to your YouTube read-aloud.{% endif %}</p>
+            </div>
+          </div>
+          {% if fb.text %}
+          <details class="more">
+            <summary>Rewrite Facebook text</summary>
+            <form method="post" action="/books/{{ book.slug }}/run/facebook_text" class="inline">
+              <label class="check"><input type="checkbox" name="confirm" value="1" required{% if fb.write_blocked %} disabled{% endif %}> Replace the Facebook text (the old file is kept as a backup)</label>
+              <button class="secondary" type="submit"{% if fb.write_blocked %} disabled{% endif %}>Rewrite Facebook text</button>
+            </form>
+          </details>
+          {% endif %}
+        </header>
+
+        <div class="publish-card-body">
+          <div class="publish-link-bar">
+            <span class="channel-badge ch-youtube is-sm" aria-hidden="true">{{ studio_icon('youtube') }}</span>
+            {% if fb.youtube_url %}
+            <div class="publish-link-copy">
+              <span class="small muted">Redirects to YouTube</span>
+              <a class="publish-url mono" href="{{ fb.youtube_url }}" target="_blank" rel="noopener">{{ fb.youtube_url }}</a>
+            </div>
+            <a class="btn-outline btn-xs" href="{{ fb.youtube_url }}" target="_blank" rel="noopener"><span>Watch</span>{{ studio_icon('external') }}</a>
+            {% else %}
+            <div class="publish-link-copy">
+              <span class="small muted">Upload the episode to YouTube first so Facebook posts carry the watch link.</span>
+            </div>
+            <a class="btn-outline btn-xs" href="/books/{{ book.slug }}/youtube"><span>Open YouTube</span>{{ studio_icon('arrow_right') }}</a>
+            {% endif %}
+          </div>
+
+          {% if fb.text %}
+          <form method="post" action="/books/{{ book.slug }}/facebook/text" class="stack publish-form">
+            <label class="field">
+              <span>Post message</span>
+              <textarea name="message" rows="5" required{% if fb.job_running %} disabled{% endif %}>{{ fb.text.message or '' }}</textarea>
+            </label>
+            <label class="field">
+              <span>Hashtags (comma-separated)</span>
+              <input type="text" name="hashtags" value="{{ (fb.text.hashtags or [])|join(', ') }}"{% if fb.job_running %} disabled{% endif %}>
+            </label>
+            <fieldset class="page-picks"{% if fb.job_running %} disabled{% endif %}>
+              <legend>Pictures to post (front cover is always first; pick 1&ndash;5 story pages)</legend>
+              <div class="page-picks-grid">
+                {% for sp in fb.story_pages %}
+                <label class="page-pick-chip">
+                  <input type="checkbox" name="pages" value="{{ sp.number }}"{% if sp.selected %} checked{% endif %}>
+                  <span class="page-pick-num">p. {{ sp.number }}</span>
+                  {% if sp.title %}<span class="page-pick-title">{{ sp.title }}</span>{% endif %}
+                </label>
+                {% endfor %}
+              </div>
+            </fieldset>
+            {{ problem_list(fb.text_problems, 'facebook') }}
+            <div class="publish-form-foot">
+              <button class="secondary" type="submit"{% if fb.job_running %} disabled{% endif %}>Save Facebook text</button>
+              {% if fb.write_blocked %}<span class="reason">{{ fb.write_blocked }}</span>{% endif %}
+            </div>
+          </form>
+          {% if fb.composed_message %}
+          <details class="more publish-preview-details">
+            <summary>Full post as published</summary>
+            <pre class="log">{{ fb.composed_message }}</pre>
+          </details>
+          {% endif %}
+          {% else %}
+          <div class="publish-empty">
+            <span class="channel-badge ch-facebook" aria-hidden="true">{{ studio_icon('facebook') }}</span>
+            <h3>Generate Facebook teaser</h3>
+            <p class="small muted">Draft a warm teaser caption, hashtags, and curated story card selection for your Page.</p>
+            <form method="post" action="/books/{{ book.slug }}/run/facebook_text" class="inline">
+              <button type="submit"{% if fb.write_blocked %} disabled{% endif %}>Write Facebook text</button>
+            </form>
+            {% if fb.write_blocked %}<p class="reason">{{ fb.write_blocked }}</p>{% endif %}
+          </div>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+
+    <aside class="publish-rail">
+      <section class="publish-card fb-preview-card">
+        <div class="fb-preview-head">
+          <span class="channel-badge ch-facebook is-sm" aria-hidden="true">{{ studio_icon('facebook') }}</span>
+          <div class="fb-preview-who">
+            {% if fb.connection == 'connected' %}
+            <strong>{{ fb.page.name }}</strong>
+            <span class="small muted"><span class="status-dot is-ok"></span> Connected Page</span>
+            {% else %}
+            <strong>Facebook Page</strong>
+            <span class="small muted"><span class="status-dot is-warn"></span> Not connected</span>
+            {% endif %}
+          </div>
+          {% if fb.connection != 'connected' %}
+          <a class="btn-outline btn-xs" href="/facebook" data-open-settings="channels">Connect Page</a>
+          {% endif %}
+        </div>
+
+        {% if fb.text and fb.text.message %}
+        <p class="fb-preview-caption">{{ fb.text.message }}</p>
+        {% endif %}
+
+        {% if fb.preview_cards %}
+        <div class="fb-preview-grid" aria-label="Facebook card previews">
+          {% for card in fb.preview_cards %}
+          <figure class="fb-card">
+            <img src="/media/{{ book.slug }}/facebook_card/{{ card.file }}" alt="{{ card.label }}" loading="lazy" width="320" height="320">
+            <figcaption>{{ card.label }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="fb-preview-empty small muted">Preview cards appear here once illustrations and teaser selections are ready.</p>
+        {% endif %}
+      </section>
+
+      <section class="publish-card">
+        <header class="publish-card-head">
+          <div class="publish-card-title">
+            <div>
+              <h2>Publish to Facebook</h2>
+              <p class="small muted">Posts live to your connected Facebook Page with the selected teaser cards.</p>
+            </div>
+          </div>
+        </header>
+        <div class="publish-card-body">
+          {% if fb.summary %}
+          <ul class="publish-checklist">
+            {% for line in fb.summary %}<li>{{ line }}</li>{% endfor %}
+          </ul>
+          {% endif %}
+          <form method="post" action="/books/{{ book.slug }}/run/facebook_publish" class="stack publish-submit">
+            <label class="check publish-confirm">
+              <input type="checkbox" name="confirm" value="1" required{% if fb.publish_blocked %} disabled{% endif %}>
+              <span>Publish live to the connected Facebook Page</span>
+            </label>
+            <button class="publish-cta{% if fb.publish_blocked or fb.last_post %} secondary{% endif %}" type="submit"{% if fb.publish_blocked %} disabled{% endif %}>Publish to Facebook</button>
+            {% if fb.publish_blocked %}<p class="reason">{{ fb.publish_blocked }}</p>{% endif %}
+          </form>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

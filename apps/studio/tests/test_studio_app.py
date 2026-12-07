@@ -909,7 +909,7 @@ def test_animation_page_shows_the_plan(animated):  # AC-5.2
         assert word in text, word
     assert "[28, 28]" in text and "[7, 44]" in text  # pivots
     assert f'src="/media/{PILOT_SLUG}/illustration/page_01.png"' in html
-    assert 'aria-current="page"' in re.search(r'<nav class="stage-children".*?</nav>', html, re.S).group(0)
+    assert 'aria-current="page"' in re.search(r'<div class="inspector-pages">.*?</div>', html, re.S).group(0)
     assert html.count(f'src="/media/{PILOT_SLUG}/illustration/page_01.png"') == 1
     inspector = re.search(r'<aside class="studio-inspector".*?</aside>', html, re.S).group(0)
     assert "Page properties" in inspector and "page_01.png" not in inspector
@@ -1264,17 +1264,15 @@ def test_book_screens_share_the_sidebar_with_the_current_place_marked(approved):
     }
     for url, here in pages.items():
         html = s.client.get(url).text
-        assert 'class="book-side"' in html, url
+        assert 'class="book-side"' not in html, url
         assert 'class="studio-menu-bar"' in html, url
         assert 'class="studio-toolbar"' in html, url
         assert 'class="workspace-head"' in html, url
         assert 'class="book-main"' in html, url
-        assert 'class="stage-nav"' in html, url
+        assert 'class="stage-nav toolbar-stepper"' in html, url
         assert 'class="pipeline-map"' not in html, url
-        assert 'data-panel-title' in html and "Book pipeline" not in html, url
         assert 'aria-label="Inspector"' in html, url
         assert 'data-bottom-tab="logs"' in html, url
-        assert 'data-panel-tab="books"' in html, url
         assert 'class="inspector-cover"' not in html, url
         assert html.count('class="terminal"') <= 1, url
         assert 'Autopilot log' not in html and 'Last animation run' not in html, url
@@ -1438,10 +1436,8 @@ def test_titled_book_thumbnail_and_hero_use_the_video_cover(bare):  # AC-5.2
     thumbs = re.findall(rf'src="(/media/{PILOT_SLUG}/thumb/[^"?]+)', home)
     assert thumbs == [f"/media/{PILOT_SLUG}/thumb/cover_front.png"]
     html = bare.client.get(f"/books/{PILOT_SLUG}").text
-    hero = re.search(r'class="hero-art"[^>]*><img src="([^"?]+)', html)
-    assert hero and hero.group(1) == f"/media/{PILOT_SLUG}/illustration/cover_front.png"
-    side = re.findall(rf'src="(/media/{PILOT_SLUG}/thumb/[^"?]+)', html)
-    assert side and all(src.endswith("/cover_front.png") for src in side)
+    assert 'class="hero-art"' not in html
+    assert 'class="book-side"' not in html
 
 
 # --- spec 025: camera grounding in the Animation view ------------------------------------------

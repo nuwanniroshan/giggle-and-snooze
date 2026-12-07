@@ -135,7 +135,7 @@ def test_settings_without_client_has_no_connect_and_nav_has_facebook(s):
     assert 'action="/facebook/connect"' not in html
     assert s.client.post("/facebook/connect").status_code == 409
 
-    book_html = s.client.get(f"/books/{PILOT_SLUG}").text
+    book_html = s.client.get(f"/books/{PILOT_SLUG}/facebook").text
     assert 'href="/facebook"' in book_html
 
 
@@ -223,7 +223,7 @@ def test_write_rewrite_save_edits_and_card_preview_media(s, fb_secrets):
     # Start facebook_text job
     resp = s.client.post(f"/books/{PILOT_SLUG}/run/facebook_text")
     assert resp.status_code == 303
-    assert resp.headers["location"] == f"/books/{PILOT_SLUG}#facebook"
+    assert resp.headers["location"] == f"/books/{PILOT_SLUG}/facebook"
     s.wait()
     assert s.commands.calls[-1] == (sb.FACEBOOK_TEXT_STAGE, PILOT_SLUG, False)
 
@@ -336,14 +336,14 @@ def test_publish_gates_confirm_status_older_cut_check_and_csrf(s, fb_secrets):
             "checked_at": None,
         },
     )
-    html = s.client.get(f"/books/{PILOT_SLUG}").text
+    html = s.client.get(f"/books/{PILOT_SLUG}/facebook").text
     assert "On Facebook" in html
     assert "https://www.facebook.com/FB100/posts/555" in html
     assert PAGE_TOKEN_1 not in html
 
     # Newer YouTube upload -> older cut warning on Facebook panel
     with_youtube_upload(s, "YT_V2")
-    assert "Facebook has an older cut or YouTube link" in s.client.get(f"/books/{PILOT_SLUG}").text
+    assert "Facebook has an older cut or YouTube link" in s.client.get(f"/books/{PILOT_SLUG}/facebook").text
 
     # Check on Facebook marks not_found when deleted
     fake_client = FakeFBClient(exists=False)
@@ -351,7 +351,7 @@ def test_publish_gates_confirm_status_older_cut_check_and_csrf(s, fb_secrets):
     chk = s.client.post(f"/books/{PILOT_SLUG}/facebook/check")
     assert chk.status_code == 303
     assert fake_client.checked == ["FB100_555"]
-    assert "not found on Facebook" in s.client.get(f"/books/{PILOT_SLUG}").text
+    assert "not found on Facebook" in s.client.get(f"/books/{PILOT_SLUG}/facebook").text
 
 
 def test_studio_https_scheme_and_local_tls_cert(tmp_path, fb_secrets):

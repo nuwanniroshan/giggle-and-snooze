@@ -1,45 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<header class="page-head">
-  <div>
-    <h1>Settings</h1>
-    <p class="lede">Configure where books, story drafts, and studio job logs live outside the repository.</p>
-  </div>
-</header>
-{% if notice %}<div class="notice info compact"><p>{{ notice }}</p></div>{% endif %}
-{% if error %}<div class="notice warn compact"><p>{{ error }}</p></div>{% endif %}
-<section class="panel" id="library-location">
-  <div class="stage-title">
-    <h2>Books library</h2>
-    {% if library.exists %}<span class="state t-done">{{ library.book_count }} book{{ '' if library.book_count == 1 else 's' }}</span>{% else %}<span class="state t-attention">Folder not created yet</span>{% endif %}
-  </div>
-  <dl class="facts">
-    <dt>Active books folder</dt><dd><code>{{ library.books_dir }}</code></dd>
-    <dt>Drafts folder</dt><dd><code>{{ library.drafts_dir }}</code></dd>
-    <dt>Studio state</dt><dd><code>{{ library.studio_dir }}</code></dd>
-    <dt>Resolved from</dt><dd>{{ library.source_label }} (<code>{{ library.detail }}</code>)</dd>
-    <dt>Settings file</dt><dd><code>{{ library.settings_file }}</code></dd>
-  </dl>
-  {% if library.override_note %}
-  <p class="small muted">{{ library.override_note }}</p>
-  {% endif %}
-  <form method="post" action="/settings/books-dir">
-    <div class="field">
-      <label for="books-dir-input">Saved books folder (<code>settings.json</code>)</label>
-      <input id="books-dir-input" type="text" name="books_dir" value="{{ library.saved_books_dir }}" placeholder="{{ library.default_books_dir }}" spellcheck="false" autocomplete="off">
-      <p class="small muted">Precedence: <code>--books-dir</code> CLI flag &gt; <code>KIDDO_BOOKS_DIR</code> env / <code>.env</code> &gt; this saved setting &gt; default (<code>{{ library.default_books_dir }}</code>).</p>
-    </div>
-    <div class="controls">
-      <button type="submit"{% if busy %} disabled{% endif %}>Save library path</button>
-      {% if busy %}<span class="reason">{{ busy }}</span>{% endif %}
-    </div>
-  </form>
-  {% if library.saved_books_dir %}
-  <form method="post" action="/settings/books-dir" class="inline" style="margin-top: 0.75rem;">
-    <input type="hidden" name="books_dir" value="">
-    <button class="secondary" type="submit"{% if busy %} disabled{% endif %}>Reset to default</button>
-  </form>
-  {% endif %}
-</section>
+<div class="settings-page-wrap">
+  {% include "_settings_content.html" %}
+</div>
 {% endblock %}

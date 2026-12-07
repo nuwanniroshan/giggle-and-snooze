@@ -22,11 +22,20 @@
 .brand:hover .brand-logo { transform: rotate(-2deg) scale(1.04); }
 @media (prefers-reduced-motion: reduce) { .brand:hover .brand-logo { transform: none; } }
 .topnav { display: flex; gap: var(--s-1); margin-left: auto; }
-.topnav a { padding: var(--s-2) var(--s-3); border-radius: var(--r-pill); color: var(--text-2); font-weight: 500; font-size: var(--text-sm); transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.topnav a { display: inline-flex; align-items: center; gap: 6px; padding: var(--s-2) var(--s-3); border-radius: var(--r-pill); color: var(--text-2); font-weight: 500; font-size: var(--text-sm); transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.topnav a .ico { width: 15px; height: 15px; }
 .topnav a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
 .topnav a[aria-current="page"] { background: var(--surface-2); color: var(--text); }
 .topnav a.cta { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .topnav a.cta:hover { background: var(--accent-hi); color: var(--accent-ink); }
+
+/* ---------- icons ---------- */
+svg.ico {
+  width: 16px; height: 16px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+svg.ico.ico-brand { fill: currentColor; stroke: none; }
 
 .running {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3);
@@ -130,6 +139,20 @@ button:hover, .button:hover { background: var(--accent-hi); color: var(--accent-
 button:active, .button:active { transform: translateY(1px); }
 button.secondary, .button.secondary { color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
 button.secondary:hover, .button.secondary:hover { background: var(--surface-3); color: var(--text); }
+a.btn-outline, button.btn-outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 5px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: transparent; color: var(--text-2); font-size: var(--text-sm); font-weight: 600;
+  line-height: 1.25; white-space: nowrap; text-decoration: none;
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+a.btn-outline:hover, button.btn-outline:hover {
+  background: var(--surface-2); border-color: var(--accent-border); color: var(--text); text-decoration: none;
+}
+a.btn-outline .ico, button.btn-outline .ico { width: 13px; height: 13px; }
+a.btn-outline.btn-xs, button.btn-outline.btn-xs { padding: 3px 8px; gap: 4px; font-size: 11px; }
+a.btn-outline.btn-xs .ico, button.btn-outline.btn-xs .ico { width: 12px; height: 12px; }
+.empty a.btn-outline { margin-inline: 4px; vertical-align: middle; }
 button.danger { color: var(--bad); background: transparent; box-shadow: inset 0 0 0 1px var(--bad-edge); }
 button.danger:hover { background: var(--bad-soft); }
 button.big, .button.big { padding: var(--s-3) var(--s-6); font-size: var(--text-md); }
@@ -194,7 +217,8 @@ pre.log:empty::before { content: "No output yet."; color: var(--faint); }
 .book-card .foot .muted { font-size: var(--text-sm); }
 .add-card { display: grid; place-items: center; align-content: center; gap: var(--s-3); min-height: 280px; border-radius: var(--r-xl); border: 1.5px dashed var(--line-strong); color: var(--muted); text-align: center; padding: var(--s-6); transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
 .add-card:hover { border-color: var(--accent); color: var(--text); background: var(--accent-soft); text-decoration: none; }
-.add-card .plus { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--accent); font-size: 28px; font-weight: 300; }
+.add-card .plus { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--accent); }
+.add-card .plus .ico { width: 24px; height: 24px; }
 .add-card strong { font-family: var(--font-display); font-size: var(--text-lg); color: var(--text); }
 
 /* ---------- book overview: hero + pipeline rail ---------- */
@@ -240,11 +264,19 @@ pre.log:empty::before { content: "No output yet."; color: var(--faint); }
 .mood span { color: var(--text-2); font-size: var(--text-sm); }
 .stale-list { list-style: none; margin: 0 0 var(--s-4); padding: 0; display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--text-sm); color: var(--text-2); }
 details.more { margin-top: var(--s-2); }
-details.more > summary { cursor: pointer; color: var(--muted); font-size: var(--text-sm); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+.controls details.more { margin-top: 0; }
+details.more > summary {
+  cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: transparent; color: var(--text-2); font-size: var(--text-sm); font-weight: 500;
+  line-height: 1.25; white-space: nowrap;
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
 details.more > summary::-webkit-details-marker { display: none; }
-details.more > summary::before { content: "▸"; transition: transform var(--fast) var(--ease); }
+details.more > summary::before { content: "▸"; font-size: 0.85em; color: var(--muted); transition: transform var(--fast) var(--ease); }
 details.more[open] > summary::before { transform: rotate(90deg); }
-details.more > summary:hover { color: var(--text); }
+details.more > summary:hover { color: var(--text); background: var(--surface-2); border-color: var(--accent-border); }
+details.more[open] > summary { color: var(--text); background: var(--surface-2); border-color: var(--line-strong); }
 details.more > .controls, details.more > form, details.more > div { margin-top: var(--s-3); }
 
 /* ---------- script ---------- */

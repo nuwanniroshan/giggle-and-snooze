@@ -1,38 +1,39 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge, tone_of, problem_list %}
+{% from "_macros.html" import badge, tone_of, problem_list, studio_icon %}
 {% set here = 'book' %}
 {% block title %}{{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% if rows %}<span class="workspace-pill">{{ rows|length }} pages</span>{% endif %}
+{% if status is defined and status.next_action %}<span class="workspace-pill is-accent">Next: {{ status.next_action }}</span>{% endif %}
+{% endblock %}
+{% block stage_actions %}
+{% if status is defined and status.next_action == 'Watch video' %}
+<a class="studio-action secondary" href="/books/{{ book.slug }}/video"><span>Watch video</span>{{ studio_icon('arrow_right') }}</a>
+{% endif %}
+{% endblock %}
 {% block content %}
 {% set steps = steps if steps is defined and steps is not none else flow_steps(book) %}
 {% set anim_step = steps|selectattr('key', 'equalto', 'animation')|first %}
 {% set focus = {'pictures': 'paint', 'script': 'script', 'audio': 'voices', 'animation': 'animation', 'video': 'render'}.get((steps|selectattr('current')|map(attribute='key')|first) or '') %}
-{% set cover = cover_url(book) %}
-<header class="hero">
-  {% if cover %}<div class="hero-art" aria-hidden="true"><img src="{{ cover|replace('/thumb/', '/illustration/') }}" alt=""></div>{% endif %}
-  <div>
-    <h1>{{ book.title }}</h1>
-    <p class="next-line"><span class="label">Next</span> <span>{{ status.next_action }}</span></p>
-  </div>
-  {% if focus %}<a class="button big" href="#stage-{{ focus }}">Go to next step</a>
-  {% elif status.next_action == 'Watch video' %}<a class="button big" href="/books/{{ book.slug }}/video">▶ Watch video</a>{% endif %}
-</header>
 {% if book.error %}<div class="notice"><p class="strong">{{ book.error }}</p></div>{% endif %}
 
 <div class="split">
 <div>
 {% set ap = autopilot %}
+{% if ap.run %}
 <section class="panel" id="autopilot">
   <div class="stage-title">
     <h2>Autopilot</h2>
-    {% if ap.run %}{{ badge(ap.run.state) }}{% endif %}
+    {{ badge(ap.run.state) }}
   </div>
-  {% if not ap.run %}
-  <p class="stage-detail">Runs every unfinished stage in order, without stopping: pictures, plans, layers, script, an automatic review mark, voices, an automatic approval and the video. Book editions stay manual.</p>
-  {% elif ap.run.state == 'running' %}
+  {% if ap.run.state == 'running' %}
   <p class="stage-detail">Running {{ ap.stage_label or 'the first stage' }}&hellip; started at {{ ap.run.started_at }}. Stop ends the current stage and starts nothing after it.</p>
   {% elif ap.run.state == 'finished' %}
   <p class="stage-detail">Finished by autopilot at {{ ap.run.finished_at }}.</p>
-  <p class="small">{% if ap.video %}<a href="/books/{{ book.slug }}/video">Watch the video</a>{% endif %}{% if editions.files %}{% if ap.video %} &middot; {% endif %}<a href="/books/{{ book.slug }}#stage-build">The editions</a>{% if editions.files|selectattr('name', 'equalto', 'index.html')|list %} &middot; <a href="/books/{{ book.slug }}/editions/index.html" target="_blank" rel="noopener">Open the web reader</a>{% endif %}{% endif %}</p>
+  <div class="controls">
+    {% if ap.video %}<a class="btn-outline" href="/books/{{ book.slug }}/video"><span>Watch the video</span>{{ studio_icon('arrow_right') }}</a>{% endif %}
+    {% if editions.files %}<a class="btn-outline" href="/books/{{ book.slug }}/editions"><span>The editions</span>{{ studio_icon('arrow_right') }}</a>{% if editions.files|selectattr('name', 'equalto', 'index.html')|list %}<a class="btn-outline" href="/books/{{ book.slug }}/editions/index.html" target="_blank" rel="noopener"><span>Open the web reader</span>{{ studio_icon('external') }}</a>{% endif %}{% endif %}
+  </div>
   {% elif ap.run.state == 'failed' %}
   <p class="stage-detail strong">Stopped at {{ ap.stage_label }}.</p>
   {% if ap.run.reason %}{{ problem_list(ap.run.reason.splitlines()) }}{% endif %}
@@ -41,16 +42,11 @@
   {% elif ap.run.state == 'interrupted' %}
   <p class="stage-detail">Interrupted at {{ ap.stage_label or 'the start' }} when the studio or its job stopped; it does not resume by itself.</p>
   {% endif %}
-  <div class="controls">
-    {% if not ap.run or ap.run.state != 'running' %}
-    <form method="post" action="/books/{{ book.slug }}/run/autopilot" class="inline">
-      <button{% if not ap.resume %} class="secondary"{% endif %} type="submit"{% if ap.blocked %} disabled{% endif %}>{% if ap.resume %}Resume autopilot{% elif ap.run and ap.run.state == 'finished' %}Run autopilot again{% else %}Run autopilot{% endif %}</button>
-    </form>
-    {% if ap.blocked %}<span class="reason">{{ ap.blocked }}</span>{% endif %}
-    {% endif %}
-  </div>
 </section>
+{% endif %}
 <ol class="rail" aria-label="Pipeline">
+{% for item in stages %}
+{% if item.stage == 'render' %}
   <li class="t-{{ tone_of(paint.state) }}{% if focus == 'paint' %} is-next{% endif %}" id="stage-paint">
     <span class="node" aria-hidden="true"></span>
     <section class="panel{% if focus == 'paint' %} is-next{% endif %}">
@@ -102,15 +98,13 @@
       </div>
     </section>
   </li>
-{% for item in stages %}
-{% if item.stage == 'render' %}
   <li class="t-{{ anim_step.tone }}{% if focus == 'animation' %} is-next{% endif %}" id="stage-animation">
     <span class="node" aria-hidden="true"></span>
     <section class="panel{% if focus == 'animation' %} is-next{% endif %}">
       <div class="stage-title">
         <h2>Animation</h2>
         {% if anim_step.note %}<span class="state t-attention">{{ anim_step.note }}</span>{% else %}{{ badge(anim_step.state) }}{% endif %}
-        <a class="open" href="/books/{{ book.slug }}/animation">Open the animation view</a>
+        <a class="open btn-outline" href="/books/{{ book.slug }}/animation"><span>Open the animation view</span>{{ studio_icon('arrow_right') }}</a>
       </div>
       <p class="stage-detail">{{ animation }}</p>
       {% set att = animation_attention %}
@@ -132,7 +126,7 @@
       <div class="stage-title">
         <h2>{{ stage_labels[item.stage]|capitalize }}</h2>
         {{ badge(status[key].state) }}
-        <a class="open" href="/books/{{ book.slug }}{{ open_href }}">{{ {'script': 'Review script', 'voices': 'Listen', 'render': 'Watch'}[item.stage] }}</a>
+        <a class="open btn-outline" href="/books/{{ book.slug }}{{ open_href }}"><span>{{ {'script': 'Review script', 'voices': 'Listen', 'render': 'Watch'}[item.stage] }}</span>{{ studio_icon('arrow_right') }}</a>
       </div>
       {% if status[key].detail %}<p class="stage-detail">{{ status[key].detail }}</p>{% endif %}
       <div class="controls">
@@ -160,213 +154,6 @@
     </section>
   </li>
 {% endfor %}
-  {% set y = youtube %}
-  <li class="t-{{ 'done' if y.upload_state == 'current' else 'idle' }}" id="stage-youtube">
-    <span class="node" aria-hidden="true"></span>
-    <section class="panel" id="youtube">
-      <div class="stage-title">
-        <h2>YouTube</h2>
-        {% if y.upload_state == 'current' %}<span class="state t-done">On YouTube (Private)</span>
-        {% elif y.upload_state == 'older_cut' %}<span class="state t-attention">Older cut</span>
-        {% elif y.upload_state == 'not_found' %}<span class="state strong">Not found</span>{% endif %}
-        <a class="open" href="/youtube">YouTube settings</a>
-      </div>
-      {% if y.connection == 'connected' %}
-      <p class="stage-detail">Channel: {{ y.channel.title }}</p>
-      {% else %}
-      <p class="stage-detail">Not connected: <a href="/youtube">connect a channel on the YouTube page</a>.</p>
-      {% endif %}
-      {% if y.error %}<p class="strong">{{ y.error }}</p>{% endif %}
-      {% if y.last_upload %}
-      {% set u = y.last_upload %}
-      <p class="small">
-        {% if y.upload_state == 'not_found' %}<span class="strong">The video was not found on YouTube</span> (not found on YouTube; the record is kept):
-        {% else %}On YouTube (Private) on {{ u.channel_title }} since {{ u.uploaded_at }}:{% endif %}
-        <a href="{{ u.url }}" target="_blank" rel="noopener">{{ u.url }}</a>
-        {% if y.upload_state == 'older_cut' %}<span class="state t-attention">YouTube has an older cut</span>{% endif %}
-      </p>
-      {% if u.warnings %}{{ problem_list(u.warnings) }}{% endif %}
-      {% if y.uploads_count > 1 %}<p class="small muted">{{ y.uploads_count }} uploads recorded for this book.</p>{% endif %}
-      {% endif %}
-      {% if y.uploading %}<p class="stage-detail"><span class="state t-running">Uploading: {{ y.percent if y.percent is not none else 0 }}%</span></p>{% endif %}
-      <div class="controls">
-        {% if y.text %}
-        <details class="more">
-          <summary>Rewrite YouTube text</summary>
-          <form method="post" action="/books/{{ book.slug }}/run/youtube_text" class="inline">
-            <label class="check"><input type="checkbox" name="confirm" value="1" required{% if y.write_blocked %} disabled{% endif %}> Replace the YouTube text (the old file is kept as a backup)</label>
-            <button class="secondary" type="submit"{% if y.write_blocked %} disabled{% endif %}>Rewrite YouTube text</button>
-          </form>
-        </details>
-        {% else %}
-        <form method="post" action="/books/{{ book.slug }}/run/youtube_text" class="inline">
-          <button type="submit"{% if y.write_blocked %} disabled{% endif %}>Write YouTube text</button>
-        </form>
-        {% endif %}
-        {% if y.write_blocked %}<span class="reason">{{ y.write_blocked }}</span>{% endif %}
-      </div>
-      {% if y.text %}
-      <form method="post" action="/books/{{ book.slug }}/youtube/text" class="stack">
-        <label>Title <input type="text" name="title" value="{{ y.text.title or '' }}" maxlength="100" required{% if y.job_running %} disabled{% endif %}></label>
-        <label>Description <textarea name="description" rows="6" required{% if y.job_running %} disabled{% endif %}>{{ y.text.description or '' }}</textarea></label>
-        <label>Tags (comma-separated) <input type="text" name="tags" value="{{ (y.text.tags or [])|join(', ') }}"{% if y.job_running %} disabled{% endif %}></label>
-        <div class="controls">
-          <button class="secondary" type="submit"{% if y.job_running %} disabled{% endif %}>Save YouTube text</button>
-          {% if y.text.written_by %}<span class="reason">Written by {{ y.text.written_by }}{% if y.text.written_at %} at {{ y.text.written_at }}{% endif %}</span>{% endif %}
-        </div>
-      </form>
-      {{ problem_list(y.text_problems, 'youtube') }}
-      {% if y.description %}
-      <details class="more">
-        <summary>Full description as uploaded</summary>
-        <pre class="log">{{ y.description }}</pre>
-      </details>
-      {% endif %}
-      {% endif %}
-      <form method="post" action="/books/{{ book.slug }}/run/youtube_upload" class="stack">
-        {% if y.summary %}
-        <ul class="small">{% for line in y.summary %}<li>{{ line }}</li>{% endfor %}</ul>
-        {% endif %}
-        <div class="controls">
-          <label class="check"><input type="checkbox" name="confirm" value="1" required{% if y.upload_blocked %} disabled{% endif %}> Upload as a new Private video, made for kids</label>
-          <button{% if y.upload_blocked or y.last_upload %} class="secondary"{% endif %} type="submit"{% if y.upload_blocked %} disabled{% endif %}>Upload to YouTube</button>
-          {% if y.upload_blocked %}<span class="reason">{{ y.upload_blocked }}</span>{% endif %}
-        </div>
-      </form>
-      {% if y.last_upload and y.connection == 'connected' %}
-      <form method="post" action="/books/{{ book.slug }}/youtube/check" class="inline">
-        <button class="secondary" type="submit">Check on YouTube</button>
-      </form>
-      {% endif %}
-    </section>
-  </li>
-  {% set fb = facebook %}
-  <li class="t-{{ 'done' if fb.post_state == 'current' else 'idle' }}" id="stage-facebook">
-    <span class="node" aria-hidden="true"></span>
-    <section class="panel" id="facebook">
-      <div class="stage-title">
-        <h2>Facebook</h2>
-        {% if fb.post_state == 'current' %}<span class="state t-done">On Facebook</span>
-        {% elif fb.post_state == 'older_cut' %}<span class="state t-attention">Older cut</span>
-        {% elif fb.post_state == 'not_found' %}<span class="state strong">Not found</span>{% endif %}
-        <a class="open" href="/facebook">Facebook settings</a>
-      </div>
-      {% if fb.connection == 'connected' %}
-      <p class="stage-detail">Page: {{ fb.page.name }}</p>
-      {% else %}
-      <p class="stage-detail">Not connected: <a href="/facebook">connect a Page on the Facebook page</a>.</p>
-      {% endif %}
-      {% if fb.youtube_url %}
-      <p class="small muted">Redirects to YouTube: <a href="{{ fb.youtube_url }}" target="_blank" rel="noopener">{{ fb.youtube_url }}</a></p>
-      {% else %}
-      <p class="small muted">Upload the episode to YouTube first so Facebook posts carry the watch link.</p>
-      {% endif %}
-      {% if fb.error %}<p class="strong">{{ fb.error }}</p>{% endif %}
-      {% if fb.last_post %}
-      {% set p = fb.last_post %}
-      <p class="small">
-        {% if fb.post_state == 'not_found' %}<span class="strong">The post was not found on Facebook</span> (not found on Facebook; the record is kept):
-        {% else %}On Facebook on {{ p.page_name }} since {{ p.published_at }}:{% endif %}
-        <a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>
-        {% if fb.post_state == 'older_cut' %}<span class="state t-attention">Facebook has an older cut or YouTube link</span>{% endif %}
-      </p>
-      {% if p.warnings %}{{ problem_list(p.warnings) }}{% endif %}
-      {% if fb.posts_count > 1 %}<p class="small muted">{{ fb.posts_count }} posts recorded for this book.</p>{% endif %}
-      {% endif %}
-      {% if fb.publishing %}<p class="stage-detail"><span class="state t-running">Publishing: {{ fb.percent if fb.percent is not none else 0 }}%</span></p>{% endif %}
-      <div class="controls">
-        {% if fb.text %}
-        <details class="more">
-          <summary>Rewrite Facebook text</summary>
-          <form method="post" action="/books/{{ book.slug }}/run/facebook_text" class="inline">
-            <label class="check"><input type="checkbox" name="confirm" value="1" required{% if fb.write_blocked %} disabled{% endif %}> Replace the Facebook text (the old file is kept as a backup)</label>
-            <button class="secondary" type="submit"{% if fb.write_blocked %} disabled{% endif %}>Rewrite Facebook text</button>
-          </form>
-        </details>
-        {% else %}
-        <form method="post" action="/books/{{ book.slug }}/run/facebook_text" class="inline">
-          <button type="submit"{% if fb.write_blocked %} disabled{% endif %}>Write Facebook text</button>
-        </form>
-        {% endif %}
-        {% if fb.write_blocked %}<span class="reason">{{ fb.write_blocked }}</span>{% endif %}
-      </div>
-      {% if fb.preview_cards %}
-      <div class="fb-cards" aria-label="Facebook card previews">
-        {% for card in fb.preview_cards %}
-        <figure class="fb-card">
-          <img src="/media/{{ book.slug }}/facebook_card/{{ card.file }}" alt="{{ card.label }}" loading="lazy" width="320" height="320">
-          <figcaption>{{ card.label }}</figcaption>
-        </figure>
-        {% endfor %}
-      </div>
-      {% endif %}
-      {% if fb.text %}
-      <form method="post" action="/books/{{ book.slug }}/facebook/text" class="stack">
-        <label>Post message <textarea name="message" rows="5" required{% if fb.job_running %} disabled{% endif %}>{{ fb.text.message or '' }}</textarea></label>
-        <label>Hashtags (comma-separated) <input type="text" name="hashtags" value="{{ (fb.text.hashtags or [])|join(', ') }}"{% if fb.job_running %} disabled{% endif %}></label>
-        <fieldset class="page-picks"{% if fb.job_running %} disabled{% endif %}>
-          <legend>Pictures to post (front cover is always first; pick 1–5 story pages)</legend>
-          <div class="page-picks-grid">
-            {% for sp in fb.story_pages %}
-            <label class="check"><input type="checkbox" name="pages" value="{{ sp.number }}"{% if sp.selected %} checked{% endif %}> p. {{ sp.number }}{% if sp.title %} &middot; {{ sp.title }}{% endif %}</label>
-            {% endfor %}
-          </div>
-        </fieldset>
-        <div class="controls">
-          <button class="secondary" type="submit"{% if fb.job_running %} disabled{% endif %}>Save Facebook text</button>
-          {% if fb.text.written_by %}<span class="reason">Written by {{ fb.text.written_by }}{% if fb.text.written_at %} at {{ fb.text.written_at }}{% endif %}</span>{% endif %}
-        </div>
-      </form>
-      {{ problem_list(fb.text_problems, 'facebook') }}
-      {% if fb.composed_message %}
-      <details class="more">
-        <summary>Full post as published</summary>
-        <pre class="log">{{ fb.composed_message }}</pre>
-      </details>
-      {% endif %}
-      {% endif %}
-      <form method="post" action="/books/{{ book.slug }}/run/facebook_publish" class="stack">
-        {% if fb.summary %}
-        <ul class="small">{% for line in fb.summary %}<li>{{ line }}</li>{% endfor %}</ul>
-        {% endif %}
-        <div class="controls">
-          <label class="check"><input type="checkbox" name="confirm" value="1" required{% if fb.publish_blocked %} disabled{% endif %}> Publish live to the connected Facebook Page</label>
-          <button{% if fb.publish_blocked or fb.last_post %} class="secondary"{% endif %} type="submit"{% if fb.publish_blocked %} disabled{% endif %}>Publish to Facebook</button>
-          {% if fb.publish_blocked %}<span class="reason">{{ fb.publish_blocked }}</span>{% endif %}
-        </div>
-      </form>
-      {% if fb.last_post and fb.connection == 'connected' %}
-      <form method="post" action="/books/{{ book.slug }}/facebook/check" class="inline">
-        <button class="secondary" type="submit">Check on Facebook</button>
-      </form>
-      {% endif %}
-    </section>
-  </li>
-  <li class="t-{{ tone_of(editions.state) if editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') else 'idle' }}" id="stage-build">
-    <span class="node" aria-hidden="true"></span>
-    <section class="panel">
-      <div class="stage-title">
-        <h2>Book editions</h2>
-        {% if editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') %}{{ badge(editions.state) }}{% else %}<span class="state t-idle">Optional</span>{% endif %}
-        {% if editions.files|selectattr('name', 'equalto', 'index.html')|list %}<a class="open" href="/books/{{ book.slug }}/editions/index.html" target="_blank" rel="noopener">Open the web reader</a>{% endif %}
-      </div>
-      {% if editions.detail and editions.state != 'not_started' %}<p class="stage-detail">{{ editions.detail }}</p>{% endif %}
-      <p class="small muted">Optional manual step: build PDF, EPUB, KDP print files and the web reader into <code>books/{{ book.slug }}/build/</code> only when publishing this story as a book.</p>
-      <div class="controls">
-        <form method="post" action="/books/{{ book.slug }}/run/build" class="inline">
-          <button class="secondary" type="submit"{% if build_blocked %} disabled{% endif %}>{{ build_button }}</button>
-        </form>
-        {% if build_blocked %}<span class="reason">{{ build_blocked }}</span>{% endif %}
-      </div>
-      {% if editions.files %}
-      <ul class="editions">
-        {% for f in editions.files %}
-        <li>{% if f.name == 'index.html' %}<a href="/books/{{ book.slug }}/editions/{{ f.name }}" target="_blank" rel="noopener">{{ f.name }}</a>{% else %}<a href="/books/{{ book.slug }}/editions/{{ f.name }}" download>{{ f.name }}</a>{% endif %} <span class="muted">{{ human_size(f.size) }}</span></li>
-        {% endfor %}
-      </ul>
-      {% endif %}
-    </section>
-  </li>
 </ol>
 </div>
 

@@ -8,83 +8,89 @@
 {% if items %}<ul class="problems"{% if id %} id="problems-{{ id }}"{% endif %}>{% for p in items %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
 {%- endmacro %}
 {% macro studio_icon(name) -%}
-<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-{% if name == 'pipeline' %}
-<circle cx="4" cy="5" r="2"/><circle cx="16" cy="15" r="2"/><circle cx="15" cy="4" r="2"/><path d="M6 5h5a4 4 0 0 1 4 4v4M4 7v7a2 2 0 0 0 2 2h8"/>
-{% elif name == 'library' %}
-<path d="M3 4.5A2.5 2.5 0 0 1 5.5 2H17v15H5.5A2.5 2.5 0 0 1 3 14.5z"/><path d="M3 14.5A2.5 2.5 0 0 1 5.5 12H17M7 5h6"/>
-{% elif name == 'image' %}
-<rect x="2.5" y="3" width="15" height="14" rx="2"/><circle cx="7" cy="7.5" r="1.5"/><path d="m4 15 4-4 3 3 2-2 3 3"/>
-{% elif name == 'people' %}
-<circle cx="7" cy="7" r="3"/><path d="M2 17v-1a5 5 0 0 1 10 0v1zM14 4.5a3 3 0 0 1 0 5.8M15 12a4 4 0 0 1 3 4v1h-3"/>
-{% elif name == 'sound' %}
-<path d="M2 10h2l2-5 3 10 3-8 2 6 2-3h2"/>
-{% elif name == 'channels' %}
-<circle cx="10" cy="10" r="2"/><path d="M6.5 6.5a5 5 0 0 0 0 7M13.5 6.5a5 5 0 0 1 0 7M4 4a8.5 8.5 0 0 0 0 12M16 4a8.5 8.5 0 0 1 0 12"/>
+{% if name == 'youtube' %}
+<svg class="ico ico-brand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M23.5 6.19a3.02 3.02 0 0 0-2.12-2.14C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.38.55A3.02 3.02 0 0 0 .5 6.19C0 8.07 0 12 0 12s0 3.93.5 5.81a3.02 3.02 0 0 0 2.12 2.14c1.88.55 9.38.55 9.38.55s7.5 0 9.38-.55a3.02 3.02 0 0 0 2.12-2.14C24 15.93 24 12 24 12s0-3.93-.5-5.81ZM9.55 15.57V8.43L15.82 12l-6.27 3.57Z"/></svg>
+{% elif name == 'facebook' %}
+<svg class="ico ico-brand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.5c-1.5 0-1.96.93-1.96 1.89v2.26h3.32l-.53 3.49h-2.8V24C19.62 23.1 24 18.1 24 12.07Z"/></svg>
+{% elif name == 'instagram' %}
+<svg class="ico ico-brand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.16c3.2 0 3.58.01 4.85.07 1.17.05 1.8.25 2.23.41.56.22.96.48 1.38.9.42.42.68.82.9 1.38.16.42.36 1.06.41 2.23.06 1.27.07 1.65.07 4.85s-.01 3.58-.07 4.85c-.05 1.17-.25 1.8-.41 2.23a3.7 3.7 0 0 1-.9 1.38 3.7 3.7 0 0 1-1.38.9c-.42.16-1.06.36-2.23.41-1.27.06-1.65.07-4.85.07s-3.58-.01-4.85-.07c-1.17-.05-1.8-.25-2.23-.41a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.16-.42-.36-1.06-.41-2.23-.06-1.27-.07-1.65-.07-4.85s.01-3.58.07-4.85c.05-1.17.25-1.8.41-2.23.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.42-.16 1.06-.36 2.23-.41 1.27-.06 1.65-.07 4.85-.07M12 0C8.74 0 8.33.01 7.05.07 5.78.13 4.9.33 4.14.63a5.9 5.9 0 0 0-2.13 1.38A5.9 5.9 0 0 0 .63 4.14C.33 4.9.13 5.78.07 7.05.01 8.33 0 8.74 0 12s.01 3.67.07 4.95c.06 1.27.26 2.15.56 2.91.31.79.72 1.46 1.38 2.13a5.9 5.9 0 0 0 2.13 1.38c.76.3 1.64.5 2.91.56C8.33 23.99 8.74 24 12 24s3.67-.01 4.95-.07c1.27-.06 2.15-.26 2.91-.56a5.9 5.9 0 0 0 2.13-1.38 5.9 5.9 0 0 0 1.38-2.13c.3-.76.5-1.64.56-2.91.06-1.28.07-1.69.07-4.95s-.01-3.67-.07-4.95c-.06-1.27-.26-2.15-.56-2.91a5.9 5.9 0 0 0-1.38-2.13A5.9 5.9 0 0 0 19.86.63c-.76-.3-1.64-.5-2.91-.56C15.67.01 15.26 0 12 0Zm0 5.84a6.16 6.16 0 1 0 0 12.32 6.16 6.16 0 0 0 0-12.32ZM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm7.85-10.4a1.44 1.44 0 1 1-2.88 0 1.44 1.44 0 0 1 2.88 0Z"/></svg>
+{% elif name == 'tiktok' %}
+<svg class="ico ico-brand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .6.04.88.13V9.4a6.3 6.3 0 0 0-1-.05A6.34 6.34 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1.04-.1Z"/></svg>
 {% else %}
-<circle cx="10" cy="10" r="3"/><path d="m16.2 12.5 1.2 1-.9 1.6-1.5-.5a6.6 6.6 0 0 1-1.6.9l-.3 1.5h-2l-.4-1.5a6.6 6.6 0 0 1-1.6-.9l-1.5.5-.9-1.6 1.2-1a6.3 6.3 0 0 1 0-1.8l-1.2-1 .9-1.6 1.5.5a6.6 6.6 0 0 1 1.6-.9l.4-1.5h2l.3 1.5a6.6 6.6 0 0 1 1.6.9l1.5-.5.9 1.6-1.2 1a6.3 6.3 0 0 1 0 1.8z"/>
+<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+{% if name == 'pipeline' %}
+<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/>
+{% elif name == 'library' %}
+<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>
+{% elif name == 'book_editions' %}
+<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>
+{% elif name == 'image' %}
+<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
+{% elif name == 'panel_right' %}
+<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>
+{% elif name == 'people' %}
+<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+{% elif name == 'sound' %}
+<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>
+{% elif name == 'back' %}
+<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
+{% elif name == 'arrow_right' %}
+<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+{% elif name == 'chevron_left' %}
+<path d="m15 18-6-6 6-6"/>
+{% elif name == 'chevron_right' %}
+<path d="m9 18 6-6-6-6"/>
+{% elif name == 'chevron_down' %}
+<path d="m6 9 6 6 6-6"/>
+{% elif name == 'chevron_up' %}
+<path d="m18 15-6-6-6 6"/>
+{% elif name == 'play' %}
+<polygon points="6 3 20 12 6 21 6 3"/>
+{% elif name == 'stop' %}
+<rect width="14" height="14" x="5" y="5" rx="2"/>
+{% elif name == 'plus' %}
+<path d="M5 12h14"/><path d="M12 5v14"/>
+{% elif name == 'close' %}
+<path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+{% elif name == 'external' %}
+<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+{% elif name == 'download' %}
+<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+{% elif name == 'channels' %}
+<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>
+{% elif name == 'sliders' %}
+<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>
+{% elif name == 'terminal' %}
+<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>
+{% elif name == 'activity' %}
+<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>
+{% elif name == 'alert' %}
+<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>
+{% elif name == 'folder' %}
+<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+{% elif name == 'file' %}
+<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>
+{% else %}
+<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
 {% endif %}
 </svg>
+{% endif %}
 {%- endmacro %}
-{% macro book_side(book, here=None, steps=None, selected_page=None, page_rows=None, editions=None) -%}
+{% macro pipeline_stepper(book, here=None, steps=None, editions=None) -%}
 {% set steps = steps if steps is not none else flow_steps(book) %}
-<aside class="book-side">
-  <div class="dock-title"><span data-panel-title>Pipeline</span><button type="button" class="dock-collapse" data-collapse="left" aria-label="Collapse pipeline panel" title="Collapse panel">‹</button></div>
-  <div class="left-tabs" role="tablist" aria-label="Pipeline or book library">
-    <button type="button" class="active" role="tab" aria-selected="true" data-panel-tab="pipeline">Pipeline</button>
-    <button type="button" role="tab" aria-selected="false" data-panel-tab="books">Books</button>
-  </div>
-  <div class="left-panel" id="left-pipeline" role="tabpanel">
-    <nav class="stage-nav" aria-label="Pipeline for {{ book.title }}">
-      <ol>
-      {% for s in steps %}
-        <li class="lane-{{ s.key }}{% if s.key == here %} is-selected{% endif %}">
-          <a href="{{ s.href }}"{% if s.key == here %} aria-current="page"{% endif %}>
-            <span class="dot t-{{ 'home' if s.key == 'book' else s.tone }}" aria-hidden="true"></span>
-            <span class="nav-label">{{ 'Story' if s.key == 'book' else s.label }}</span>
-            <span class="nav-state">{% if s.note %}{{ s.note }}{% elif s.state %}{{ state_word(s.state)|lower|capitalize }}{% else %}Overview{% endif %}</span>
-            <span class="nav-progress t-{{ s.tone }}" aria-hidden="true"><i></i></span>
-          </a>
-        </li>
-        {% if s.key == 'animation' and selected_page is not none %}
-        <li class="stage-subnav">
-          <nav class="stage-children" aria-label="Animation pages">
-            {% for page in page_rows or [] %}
-            <a class="child-row{% if page.page_number == selected_page %} active{% endif %}" href="/books/{{ book.slug }}/animation/{{ page.page_number }}"{% if page.page_number == selected_page %} aria-current="page"{% endif %}>
-              <span class="child-dot" aria-hidden="true"></span>Page {{ '%02d'|format(page.page_number) }}
-            </a>
-            {% endfor %}
-          </nav>
-        </li>
-        {% endif %}
-      {% endfor %}
-      <li class="lane-publish{% if here in ('youtube', 'facebook') %} is-selected{% endif %}">
-        <a href="/books/{{ book.slug }}#stage-youtube"{% if here in ('youtube', 'facebook') %} aria-current="page"{% endif %}>
-          <span class="dot t-idle" aria-hidden="true"></span><span class="nav-label">Publish</span><span class="nav-state">YouTube · Facebook</span>
-        </a>
-      </li>
-      <li class="lane-editions">
-        <a href="/books/{{ book.slug }}#stage-build">
-          <span class="dot t-{{ tone_of(editions.state) if editions and editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') else 'idle' }}" aria-hidden="true"></span><span class="nav-label">Book editions</span><span class="nav-state">{% if editions and editions.state in ('done', 'running', 'failed', 'interrupted', 'out_of_date') %}{{ state_word(editions.state)|lower|capitalize }}{% else %}Optional{% endif %}</span>
-        </a>
-      </li>
-      </ol>
-    </nav>
-  </div>
-  <div class="left-panel" id="left-books" role="tabpanel" hidden>
-    <nav class="library-list" aria-label="Books">
-      {% for item in library_books|default([book]) %}
-      <a class="library-book{% if item.slug == book.slug %} is-selected{% endif %}" href="/books/{{ item.slug }}">
-        {% set thumb = cover_url(item) %}
-        {% if thumb %}<img src="{{ thumb }}" alt="" width="64" height="36">{% else %}<span class="library-cover-placeholder">▧</span>{% endif %}
-        <span><strong>{{ item.title }}</strong><small>{% if item.slug == book.slug %}Open book{% else %}Open project{% endif %}</small></span>
+<nav class="stage-nav toolbar-stepper" aria-label="Pipeline for {{ book.title }}">
+  <ol>
+  {% for s in steps %}
+    {% set full_tip = s.note or (state_word(s.state)|lower|capitalize if s.state else 'Overview') %}
+    {% set step_tone = 'progress' if (s.tone in ('running', 'attention') or (s.note and not s.note.startswith('0 '))) else s.tone %}
+    <li class="lane-{{ s.key }}{% if s.key == here %} is-selected{% endif %}{% if s.current %} is-current{% endif %} tone-{{ step_tone }}">
+      <a href="{{ s.href }}"{% if s.key == here %} aria-current="page"{% endif %} title="{{ 'Story' if s.key == 'book' else s.label }} · {{ full_tip }}">
+        <span class="nav-label">{{ 'Story' if s.key == 'book' else s.label }}</span>
       </a>
-      {% endfor %}
-    </nav>
-    <a class="library-add" href="/books/new">＋ Add a book</a>
-    <a class="library-all" href="/">View full library →</a>
-  </div>
-</aside>
+    </li>
+  {% endfor %}
+  </ol>
+</nav>
 {%- endmacro %}
 {% macro book_links(book, here=None) -%}{%- endmacro %}
 {% macro job_log(job, title, empty, log_id='log') -%}

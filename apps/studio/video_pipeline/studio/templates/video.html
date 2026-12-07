@@ -1,7 +1,19 @@
 {% extends "book_base.html" %}
-{% from "_macros.html" import badge %}
+{% from "_macros.html" import badge, studio_icon %}
 {% set here = 'video' %}
 {% block title %}Video: {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% if final %}
+{% if check == 'up_to_date' %}<span class="state t-done">UP TO DATE</span>
+{% elif check == 'out_of_date' %}<span class="state t-attention">OUT OF DATE</span>{% endif %}
+{% if record and record.duration is number %}<span class="workspace-pill">{{ format_duration(record.duration) }}</span>{% endif %}
+{% endif %}
+{% endblock %}
+{% block stage_actions %}
+{% if final %}
+<a class="studio-action primary" href="/books/{{ book.slug }}/youtube"><span>Publish</span>{{ studio_icon('arrow_right') }}</a>
+{% endif %}
+{% endblock %}
 {% block content %}
 {% if final %}
 {% if check == 'out_of_date' %}
@@ -37,6 +49,6 @@
   <p class="mono" style="overflow-wrap:anywhere">{{ final }}</p>
 </section>
 {% else %}
-<p class="empty">No video yet. <a href="/books/{{ book.slug }}">Render video</a> once the audio is approved.</p>
+<p class="empty">No video yet. <a class="btn-outline" href="/books/{{ book.slug }}"><span>Render video</span>{{ studio_icon('arrow_right') }}</a> once the audio is approved.</p>
 {% endif %}
 {% endblock %}
