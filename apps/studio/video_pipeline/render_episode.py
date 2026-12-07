@@ -50,7 +50,7 @@ from video_pipeline.animate import (
 from video_pipeline.contract import ANIMATION_OVERRIDE_RANGE, ConfigError, _animation_errors
 from video_pipeline.cover_design import CoverPalette, compose_cover, cover_palette
 from video_pipeline.covers import titled_covers
-from video_pipeline.cut_layers import layers_dir, read_config
+from video_pipeline.depth_parallax import load_depth_map
 from video_pipeline.episode import BookError, load_book
 from video_pipeline.episode_tools import write_atomic
 from video_pipeline.frames import (
@@ -850,14 +850,11 @@ def _page_eligibility(
     log as ("page NN", "still – reason"): none for a book without an animation folder or with
     animation off, so existing books render and log exactly as before (NFR-5)."""
     book_pages = {int(p["page_number"]): p for p in book["pages"]}
-    anim_cfg = None
     limits = None
     if cfg.animation.enabled and (folder.folder / PLAN_DIR).is_dir():
         try:
-            anim_cfg = read_config(Path(root))
             limits = load_limits(Path(root) / "config")
         except (OSError, ValueError, KeyError, TypeError):
-            anim_cfg = None
             limits = None
     out: dict[str, PageEligibility] = {}
     for script_page in script["pages"]:
@@ -869,7 +866,6 @@ def _page_eligibility(
             script_page,
             cfg.animation,
             Path(root),
-            animation_config=anim_cfg,
             limits=limits,
         )
     if not cfg.animation.enabled or not (folder.folder / PLAN_DIR).is_dir():
@@ -937,8 +933,10 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
         keys.append(animated_key(key, el, cfg.animation) if el and el.animated else key)
     trans_keys = [transition_key(a, b, cfg) for a, b in zip(keys, keys[1:], strict=False)]
     paths = VideoPaths(folder.build_dir / "video")
-    cues = _load_ambience(script, sections, cfg, Path(root))
-    ambience_key = [[c.sound.name, sha256_file(c.sound.file), c.start, c.end] for c in cues]
+    cues = _load_ambience(script, sections, cfg, Path(root), timings=timings)
+    ambience_key = [
+        [c.sound.name, sha256_file(c.sound.file), c.start, c.end, c.gain_db] for c in cues
+    ]
     return _Inputs(
         slug,
         cfg,
@@ -1392,11 +1390,18 @@ def _graded_record(inputs: _Inputs, base: dict, sha: str, result: Loudness) -> d
     }
 
 
-def _load_ambience(script: dict, sections: list[Section], cfg: RenderConfig, root: Path) -> list:
-    """The ambience cues (spec 007). The library is touched only when the script has an `ambience`
-    field; an unknown or missing sound fails here, before any section is rendered."""
+def _load_ambience(
+    script: dict,
+    sections: list[Section],
+    cfg: RenderConfig,
+    root: Path,
+    *,
+    timings: dict[str, dict] | None = None,
+) -> list:
+    """The ambience and timed spot-SFX cues (spec 007+). The library is touched only when the
+    script has an `ambience` or `sfx_cues` field; an unknown or missing sound fails here."""
     blocks = [script["intro"], script["outro"], *script["pages"]]
-    if not any("ambience" in block for block in blocks):
+    if not any("ambience" in block or "sfx_cues" in block for block in blocks):
         return []
     try:
         library = sound_library.load_library(root / "assets" / "sound_library")
@@ -1405,7 +1410,14 @@ def _load_ambience(script: dict, sections: list[Section], cfg: RenderConfig, roo
     problems = ambience_problems(script, library)
     if problems:
         raise RenderError("; ".join(problems))
-    cues = build_cues(script, sections, section_times(sections, cfg), library)
+    cues = build_cues(
+        script,
+        sections,
+        section_times(sections, cfg),
+        library,
+        timings=timings,
+        lead_in=cfg.lead_in,
+    )
     missing = sorted({c.sound.name for c in cues if not c.sound.file.is_file()})
     if missing:
         raise RenderError(f"sound file missing: {', '.join(missing)}")
@@ -1766,9 +1778,12 @@ def _load_animation(
         return None, None
     number = el.plan.page_number
     try:
+        with Image.open(picture) as im:
+            pic_size = im.size
+        depth_map = load_depth_map(work.folder, number, pic_size) if el.depth_sha else None
         anim = load_page_animation(
             el.plan,
-            layers_dir(work.folder, number),
+            el.layers_dir,
             picture,
             work.cfg.animation,
             el.scale,
@@ -1776,9 +1791,10 @@ def _load_animation(
             number,
             work.cfg.fps,
             section.frames,
+            depth_map=depth_map,
         )
-    except AnimationError as exc:
-        fix = f"python -m video_pipeline.cut_layers --book {work.slug} --page {number} --force"
+    except (AnimationError, OSError, UnidentifiedImageError) as exc:
+        fix = f"python -m video_pipeline.depth_parallax --book {work.slug} --page {number} --force"
         return None, f"{exc} – re-run {fix}"
     return anim, None
 

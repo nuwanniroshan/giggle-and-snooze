@@ -46,6 +46,7 @@ from video_pipeline.cut_layers import (
     layers_dir,
     manifest_files,
 )
+from video_pipeline.depth_parallax import depth_state
 from video_pipeline.emotions import NEUTRAL, load_emotions
 from video_pipeline.episode import BookError, book_problems, load_book
 from video_pipeline.episode_tools import write_atomic
@@ -1080,8 +1081,9 @@ def page_animation(paths: StudioPaths, book: Book) -> list[dict]:
         number = int(page["page_number"])
         st = plan_state(folder, page, limits)
         cut = NO_CUT
-        if st.state == "ok" and config is not None:
-            cut = cut_state(folder, st.plan, config)[0]
+        if st.state == "ok":
+            d_state, _ = depth_state(folder, page)
+            cut = "cut" if d_state == "ok" else "needs cut"
         manifest = _manifest(folder, number) if cut == "cut" else None
         empty = [
             str(e.get("name"))

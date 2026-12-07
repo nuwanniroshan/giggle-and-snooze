@@ -855,6 +855,9 @@ ALL_EFFECTS = (
     "smoke",
     "mist",
     "glow",
+    "dust_motes",
+    "sunbeams",
+    "light_flicker",
 )
 
 

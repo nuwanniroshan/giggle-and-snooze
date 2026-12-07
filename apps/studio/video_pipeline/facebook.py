@@ -729,7 +729,9 @@ def write_facebook_text(
     binary = binary or codex_status()
     base = build_prompt(book, _read_mood(folder), settings)
     problems: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="kiddo-facebook-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="kiddo-facebook-", dir=folder.temp_dir, ignore_cleanup_errors=True
+    ) as tmp:
         out = Path(tmp) / "text.json"
         for attempt in range(1, settings.codex_attempts + 1):
             out.unlink(missing_ok=True)

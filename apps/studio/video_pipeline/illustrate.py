@@ -24,10 +24,13 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -62,12 +65,20 @@ from video_pipeline.covers import (
     trim_to_ratio,
 )
 from video_pipeline.cut_layers import ModelLoadError, ModelsMissing
-from video_pipeline.library import PROJECT_ROOT, LibraryError, book_folder
+from video_pipeline.library import (
+    BOOK_FILE,
+    PROJECT_ROOT,
+    LibraryError,
+    book_folder,
+    resolve_books_dir,
+    temp_dir_for,
+)
 from video_pipeline.motion_plan import PlanError, PlanOutcome, load_limits, plan_page
 
 IMAGE_TIMEOUT_S = 600
 MIN_SIDE = 512
 LANDSCAPE_RATIO = (16, 9)
+READ_RETRY_DELAYS = (0.15, 0.3, 0.5, 0.8, 1.2)
 BRAND_STYLE_REFERENCE = Path("assets/brand/style.jpg")
 STYLE_REFERENCE_LINE = (
     "Use {which} strictly as the visual art-style reference: match its geometric angular "
@@ -222,6 +233,79 @@ def check_image(path: Path) -> None:
         raise IllustrateError(f"{path.name}: image too small ({width}x{height})")
 
 
+def _temp_root_for_target(
+    target: Path,
+    *,
+    temp_root: Path | None = None,
+    root: Path | None = None,
+) -> Path:
+    """Resolve the temp parent inside the books library (never OS temp)."""
+    if temp_root is not None:
+        temp_root.mkdir(parents=True, exist_ok=True)
+        return temp_root
+    if target.parent.name == "illustrations" and (target.parent.parent / BOOK_FILE).is_file():
+        return temp_dir_for(target.parent.parent.parent)
+    if root is not None:
+        return temp_dir_for(resolve_books_dir(root))
+    fallback = target.parent / ".tmp"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+def _repair_windows_permissions(path: Path) -> None:
+    """Best-effort repair when a Windows Codex sandbox writes a file with restrictive ACLs."""
+    if sys.platform != "win32":
+        return
+    try:
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    except OSError:
+        pass
+    commands: list[list[str]] = [["icacls", str(path), "/reset"]]
+    user = os.environ.get("USERNAME", "").strip()
+    if user:
+        commands.append(["icacls", str(path), "/grant", f"{user}:R"])
+    for args in commands:
+        try:
+            subprocess.run(
+                args,
+                capture_output=True,
+                timeout=5,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _read_bytes_resilient(
+    path: Path,
+    *,
+    delays: Sequence[float] = READ_RETRY_DELAYS,
+) -> bytes:
+    """Read a Codex-produced file, tolerating transient Windows locks and sandbox ACLs."""
+    repaired = False
+    last_exc: OSError | None = None
+    for attempt in range(len(delays) + 1):
+        try:
+            return path.read_bytes()
+        except PermissionError as exc:
+            last_exc = exc
+            if not repaired:
+                _repair_windows_permissions(path)
+                repaired = True
+                try:
+                    return path.read_bytes()
+                except PermissionError as retry_exc:
+                    last_exc = retry_exc
+            if attempt < len(delays):
+                time.sleep(delays[attempt])
+        except OSError as exc:
+            raise IllustrateError(f"{path.name}: could not read generated file ({exc})") from None
+    raise IllustrateError(
+        f"{path.name}: permission denied reading generated file ({last_exc})"
+    ) from None
+
+
 def paint_one(
     binary: Path,
     prompt: str,
@@ -229,13 +313,23 @@ def paint_one(
     target: Path,
     *,
     style_reference: Path | None = None,
+    temp_root: Path | None = None,
 ) -> None:
-    """Paint one picture; a result that is not landscape is painted again (up to 3 tries)."""
+    """Paint one picture; a non-landscape or unreadable result is painted again (up to 3 tries)."""
     for attempt in range(3):
         try:
-            return _paint_once(binary, prompt, reference, target, style_reference=style_reference)
+            return _paint_once(
+                binary,
+                prompt,
+                reference,
+                target,
+                style_reference=style_reference,
+                temp_root=temp_root,
+            )
         except IllustrateError as exc:
-            if "not landscape" not in str(exc) or attempt == 2:
+            msg = str(exc)
+            retryable = "not landscape" in msg or "permission denied" in msg
+            if not retryable or attempt == 2:
                 raise
 
 
@@ -246,9 +340,13 @@ def _paint_once(
     target: Path,
     *,
     style_reference: Path | None = None,
+    temp_root: Path | None = None,
 ) -> None:
+    work_parent = _temp_root_for_target(target, temp_root=temp_root)
     # Windows sandbox helpers can retain handles briefly after Codex exits.
-    with tempfile.TemporaryDirectory(prefix="kiddo-image-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="kiddo-image-", dir=work_parent, ignore_cleanup_errors=True
+    ) as tmp:
         work = Path(tmp)
         try:
             result = subprocess.run(
@@ -283,7 +381,7 @@ def _paint_once(
 def _processing_copy(source: Path) -> Path:
     """Edit a pipeline-owned file, not the sandbox's potentially read-only output."""
     copied = source.with_name("processed.png")
-    copied.write_bytes(source.read_bytes())
+    copied.write_bytes(_read_bytes_resilient(source))
     return copied
 
 
@@ -306,7 +404,7 @@ def _returned_image(stdout: str | None, work: Path) -> Path | None:
             and candidate.is_file()
         ):
             target = work / "out.png"
-            target.write_bytes(candidate.read_bytes())
+            target.write_bytes(_read_bytes_resilient(candidate))
             return target
     return None
 
@@ -368,7 +466,7 @@ def _read_cover(binary: Path, cover: Path, settings: CoverSettings, work: Path, 
     if not reply.is_file():
         _check_provider_limit(result)
         raise IllustrateError("cover check gave no answer")
-    return parse_reading(reply.read_text(encoding="utf-8"))
+    return parse_reading(_read_bytes_resilient(reply).decode("utf-8"))
 
 
 def paint_titled_cover(
@@ -381,6 +479,7 @@ def paint_titled_cover(
     settings: CoverSettings,
     root: Path,
     style_reference: Path | None = None,
+    temp_root: Path | None = None,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     log: Callable[[str], None] = print,
 ) -> None:
@@ -392,9 +491,12 @@ def paint_titled_cover(
     shape = settings.shapes[target.stem]
     if target.stem == "cover_front":
         words = (words[0], "")
+    work_parent = _temp_root_for_target(target, temp_root=temp_root, root=root)
     reason = ""
     for attempt in range(1, settings.tries + 1):
-        with tempfile.TemporaryDirectory(prefix="kiddo-cover-", ignore_cleanup_errors=True) as tmp:
+        with tempfile.TemporaryDirectory(
+            prefix="kiddo-cover-", dir=work_parent, ignore_cleanup_errors=True
+        ) as tmp:
             work = Path(tmp)
             try:
                 out = _paint_cover_once(
@@ -708,8 +810,10 @@ def _repaint_main(
         return 1
     if not args.cut:
         return 0
-    print(f"cutting the layers of page {args.page}")
-    return cut_layers.main(
+    from video_pipeline import depth_parallax
+
+    print(f"estimating 2.5D depth map for page {args.page}")
+    return depth_parallax.main(
         ["--book", args.book, "--page", str(args.page), "--root", str(args.root)]
     )
 

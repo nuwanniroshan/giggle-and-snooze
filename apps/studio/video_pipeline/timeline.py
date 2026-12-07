@@ -101,14 +101,19 @@ class EffectDefaults:
 DEFAULT_EFFECTS: dict[str, EffectDefaults] = {
     "rain": EffectDefaults(count=260, speed=1.6, size=40.0, strength=0.6, colour="#dfe6f0"),
     "snow": EffectDefaults(count=160, speed=0.12, size=3.0, strength=0.85, colour="#ffffff"),
-    "fireflies": EffectDefaults(count=40, speed=0.25, size=7.0, strength=0.9, colour="#ffe08a"),
+    "fireflies": EffectDefaults(count=48, speed=0.3, size=10.0, strength=1.0, colour="#ffe08a"),
     "falling_leaves": EffectDefaults(
-        count=14, speed=0.08, size=14.0, strength=1.0, colour="#c8862e"
+        count=24, speed=0.11, size=22.0, strength=1.0, colour="#d9822b"
     ),
-    "water_ripple": EffectDefaults(count=0, speed=0.5, size=38.0, strength=4.0, colour="#ffffff"),
-    "smoke": EffectDefaults(count=6, speed=0.03, size=80.0, strength=0.35, colour="#d9d4cc"),
-    "mist": EffectDefaults(count=0, speed=0.01, size=220.0, strength=0.25, colour="#e8eef2"),
-    "glow": EffectDefaults(count=0, speed=0.2, size=60.0, strength=0.25, colour="#fff2c4"),
+    "water_ripple": EffectDefaults(count=0, speed=0.75, size=34.0, strength=6.0, colour="#ffffff"),
+    "smoke": EffectDefaults(count=6, speed=0.03, size=80.0, strength=0.4, colour="#d9d4cc"),
+    "mist": EffectDefaults(count=0, speed=0.014, size=220.0, strength=0.32, colour="#e8eef2"),
+    "glow": EffectDefaults(count=0, speed=0.42, size=70.0, strength=0.62, colour="#fff0b8"),
+    "dust_motes": EffectDefaults(count=45, speed=0.045, size=5.5, strength=0.62, colour="#fff3d1"),
+    "sunbeams": EffectDefaults(count=6, speed=0.14, size=150.0, strength=0.36, colour="#fff5d6"),
+    "light_flicker": EffectDefaults(
+        count=0, speed=1.35, size=180.0, strength=0.58, colour="#ffdf9e"
+    ),
 }
 
 
@@ -854,7 +859,42 @@ def page_section(
         if qa_target is not None:
             qa_frame = round((cfg.lead_in + float(qa_line["start"])) * cfg.fps)
     cues = []
-    if usable and grounding.get("narration_text") == page.get("lines", []):
+    explicit_beats = page.get("camera_beats") or camera_cfg.get("beats") or []
+    if explicit_beats:
+        duration_s = float(timing.get("duration", 0.0))
+        for beat in explicit_beats:
+            if not isinstance(beat, dict):
+                continue
+            ease_s = max(0.15, float(beat.get("ease_s", 1.2)))
+            if "line" in beat and isinstance(beat["line"], int):
+                idx = beat["line"]
+                if not 0 <= idx < len(timing["lines"]):
+                    continue
+                line = timing["lines"][idx]
+                begin = round((cfg.lead_in + float(line["start"])) * cfg.fps)
+                line_span = max(0.2, float(line["end"]) - float(line["start"]))
+                finish = begin + max(1, round(min(ease_s, line_span) * cfg.fps))
+            elif "at_s" in beat:
+                begin = round((cfg.lead_in + float(beat["at_s"])) * cfg.fps)
+                finish = begin + max(1, round(ease_s * cfg.fps))
+            elif "at_fraction" in beat:
+                frac = min(max(float(beat["at_fraction"]), 0.0), 1.0)
+                begin = round((cfg.lead_in + duration_s * frac) * cfg.fps)
+                finish = begin + max(1, round(ease_s * cfg.fps))
+            else:
+                continue
+            if cues and begin < cues[-1][1]:
+                begin = cues[-1][1]
+                finish = max(finish, begin + 1)
+            if qa_frame is not None and finish > qa_frame:
+                continue
+            pt: Point = (
+                float(beat.get("zoom", 1.08)),
+                float(beat.get("x", 0.5)),
+                float(beat.get("y", 0.5)),
+            )
+            cues.append((begin, finish, pt))
+    elif usable and grounding.get("narration_text") == page.get("lines", []):
         for beat in grounding.get("narration", []):
             index = beat["line"]
             if index >= len(timing["lines"]):

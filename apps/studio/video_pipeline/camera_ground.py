@@ -229,7 +229,11 @@ MAX_SAVES = 3
 
 
 def subject_problems(
-    subject: object, layer_names: list[str], picture_size: tuple[int, int]
+    subject: object,
+    layer_names: list[str],
+    picture_size: tuple[int, int],
+    *,
+    max_share: float | None = None,
 ) -> list[str]:
     """Every reason a named subject is refused (empty list: accepted)."""
     if not isinstance(subject, dict):
@@ -275,6 +279,13 @@ def subject_problems(
         errors.append(
             f"box must be [x0, y0, x1, y1] integers inside the {w}x{h} picture, x0<x1, y0<y1"
         )
+    elif max_share is not None:
+        share = ((box[2] - box[0]) * (box[3] - box[1])) / (w * h)
+        if share > max_share:
+            errors.append(
+                f"Q&A box covers {share:.0%} of the picture (must be at most {max_share:.0%}); "
+                "tighten the box around the main focal detail"
+            )
     return errors
 
 
@@ -286,12 +297,15 @@ class SubjectTools:
     picture_size: tuple[int, int]
     out: Path
     saves: int = 0
+    max_share: float | None = None
 
     def save_camera_subject(self, subject: object) -> dict:
         self.saves += 1
         if self.saves > MAX_SAVES:
             return {"saved": False, "errors": [f"at most {MAX_SAVES} saves"]}
-        errors = subject_problems(subject, self.layer_names, self.picture_size)
+        errors = subject_problems(
+            subject, self.layer_names, self.picture_size, max_share=self.max_share
+        )
         if errors:
             return {"saved": False, "errors": errors}
         write_atomic(self.out, subject)  # type: ignore[arg-type]
@@ -338,7 +352,9 @@ def subject_prompt(
             "If Q&A is present, name the single thing the question is about and include it with narration in the "
             "save_camera_subject tool. If it is one of the listed layers, save "
             '{"layer": "<name>"}. Otherwise save {"phrase": "<2-6 words>", '
-            '"box": [x0, y0, x1, y1]} with the box in picture pixels around that thing.',
+            '"box": [x0, y0, x1, y1]} with the box in picture pixels around that thing. '
+            "Keep the Q&A box tightly framed around the main focal detail (at most 60% of the picture area, "
+            "never the whole background or full scene).",
             "Save at most 3 times. If a save is refused, fix every listed error and save again.",
         ]
     )
@@ -462,30 +478,36 @@ def _name_subject(
     root: Path,
     settings: CameraSettings,
     provider: Provider | None,
+    max_share: float | None = None,
 ) -> tuple[dict | None, str]:
     """Ask the agent until it saves a valid subject: (subject, "") or (None, first refusal)."""
     base = subject_prompt(script_page, layers, size)
     feedback = ["no attempts configured"]
-    with tempfile.TemporaryDirectory(prefix="kiddo-camera-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="kiddo-camera-", dir=folder.temp_dir, ignore_cleanup_errors=True
+    ) as tmp:
         out = Path(tmp) / "subject.json"
         for attempt in range(1, settings.attempts + 1):
             text = base
             if attempt > 1:
                 text += "\nThe last attempt was refused. Fix these problems and save again:\n"
                 text += "\n".join(f"- {problem}" for problem in feedback[:20])
+            mcp_args = [
+                "-m",
+                "video_pipeline.camera_mcp",
+                "--layers",
+                ",".join(name for name, _ in layers),
+                "--size",
+                f"{size[0]}x{size[1]}",
+                "--out",
+                str(out),
+            ]
+            if max_share is not None:
+                mcp_args += ["--max-share", str(max_share)]
             command = build_codex_command(
                 binary,
                 sys.executable,
-                [
-                    "-m",
-                    "video_pipeline.camera_mcp",
-                    "--layers",
-                    ",".join(name for name, _ in layers),
-                    "--size",
-                    f"{size[0]}x{size[1]}",
-                    "--out",
-                    str(out),
-                ],
+                mcp_args,
                 {"PYTHONPATH": str(PROJECT_ROOT)},
                 prompt=text,
                 images=[picture],
@@ -502,7 +524,7 @@ def _name_subject(
                 feedback = [f"saved subject is not JSON ({exc})"]
                 out.unlink(missing_ok=True)
                 continue
-            if bad := subject_problems(subject, [n for n, _ in layers], size):
+            if bad := subject_problems(subject, [n for n, _ in layers], size, max_share=max_share):
                 feedback = bad
                 out.unlink(missing_ok=True)
                 continue
@@ -523,6 +545,7 @@ def ground_page(
     root: Path,
     force: bool = False,
     provider: Provider | None = None,
+    enforce_box_share: bool = False,
 ) -> GroundOutcome:
     """Ground one page: keep a current ok/no-Q&A file (unless forced), else name the subject,
     find its mask and write the camera file. A failure is recorded in the file and returned."""
@@ -579,6 +602,7 @@ def ground_page(
         root=root,
         settings=settings,
         provider=provider,
+        max_share=settings.max_subject_share if enforce_box_share else None,
     )
     if subject is None:
         return fail(reason)
@@ -675,8 +699,22 @@ def ground_book(
 
     def get_segmenter() -> Segmenter:
         if not segmenter:
-            models = cut_layers.read_config(root)["models"]
-            segmenter.append((load_segmenter or cut_layers.load_real_segmenter)(root, models))
+            if load_segmenter is not None:
+                models = cut_layers.read_config(root)["models"]
+                segmenter.append(load_segmenter(root, models))
+            else:
+                class _BoxSegmenter:
+                    def masks(self, rgb: np.ndarray, layers_in: list[Layer]) -> list[np.ndarray]:
+                        h, w = rgb.shape[:2]
+                        out = []
+                        for lay in layers_in:
+                            m = np.zeros((h, w), dtype=bool)
+                            x0, y0, x1, y1 = lay.box
+                            m[max(0, y0) : min(h, y1), max(0, x0) : min(w, x1)] = True
+                            out.append(m)
+                        return out
+
+                segmenter.append(_BoxSegmenter())
         return segmenter[0]
 
     outcomes: list[GroundOutcome] = []
@@ -702,6 +740,7 @@ def ground_book(
             root=root,
             force=force,
             provider=provider,
+            enforce_box_share=load_segmenter is None,
         )
         reason = f" - {outcome.reason}" if outcome.reason else ""
         log(f"  page {outcome.page_number:02d}: {outcome.status}{reason}")

@@ -29,13 +29,8 @@ import cv2
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-from video_pipeline.cut_layers import (
-    MANIFEST,
-    cut_state,
-    layers_dir,
-    manifest_files,
-    read_config,
-)
+from video_pipeline.cut_layers import MANIFEST, manifest_files
+from video_pipeline.depth_parallax import DepthParallaxRenderer, depth_png_path
 from video_pipeline.detail_motion import DetailWarp, grounded_warp
 from video_pipeline.file_hash import sha256_file
 from video_pipeline.library import BookFolder
@@ -45,6 +40,7 @@ from video_pipeline.motion_plan import (
     Effect,
     Layer,
     Limits,
+    MicroOverlay,
     MotionPlan,
     PlanState,
     load_limits,
@@ -53,7 +49,7 @@ from video_pipeline.motion_plan import (
 )
 from video_pipeline.timeline import AnimationSettings, Camera, EffectDefaults, _hash, camera_at
 
-ANIMATION_VERSION = 4  # grounded supports and bounded detail deformation
+ANIMATION_VERSION = 6  # boosted living glow/flicker, 3D swiveling leaves, fuller sway, stronger 2.5D depth
 REFERENCE_SIDE = 1024  # effect sizes in the config are px on a picture with this shorter side
 EDGE_TAPER_PX = 24.0  # haze and ripple fade to nothing over this many px at a box edge (at 1024)
 ZOOM_MAX = 10.0  # zoompan's zoom range
@@ -419,44 +415,59 @@ class Snow(EffectState):
 
 
 class FallingLeaves(EffectState):
-    """Small tinted ellipses tumbling down (±40°/s) with a sideways sway."""
+    """Pointed illustrated leaves swirling, fluttering, and swiveling in 3D as they drift."""
 
     def setup(self) -> None:
         d, n, rng = self.defaults, self.count(), self.rng
-        size = max(d.size * self.k, 2.0)
+        size = max(d.size * self.k, 3.0)
         self.x0 = rng.random(n)
         self.y0 = rng.random(n)
-        self.speed = d.speed * self.speed_factor() * self.short * rng.uniform(0.7, 1.3, n)
-        self.major = size / 2 * rng.uniform(0.7, 1.3, n)
-        self.minor = np.maximum(self.major * rng.uniform(0.35, 0.55, n), 0.75)
+        self.speed = d.speed * self.speed_factor() * self.short * rng.uniform(0.65, 1.35, n)
+        self.wind_x = d.speed * self.speed_factor() * self.short * rng.uniform(0.25, 0.75, n)
+        self.major = size * 0.65 * rng.uniform(0.75, 1.35, n)
+        self.minor = np.maximum(self.major * rng.uniform(0.42, 0.62, n), 1.0)
         self.angle0 = rng.uniform(0, 360, n)
-        self.spin = rng.uniform(-40, 40, n)
-        self.sway = 20.0 * self.k
-        self.freq = rng.uniform(0.2, 0.4, n)
+        self.spin = rng.uniform(-110, 110, n)
+        self.sway = rng.uniform(36.0, 82.0, n) * self.k
+        self.freq = rng.uniform(0.28, 0.58, n)
+        self.flutter = rng.uniform(0.65, 1.45, n)  # 3D tumble / swivel frequency (Hz)
         self.phase = rng.uniform(0, 2 * math.pi, n)
-        self.shade = rng.integers(170, 256, n)
+        self.shade = rng.integers(190, 256, n)
 
     def draw(self, out8, area, t, e):
         bw, bh = self.local_size
-        span = bh + 2 * self.major.max()
-        y = (self.y0 * span + self.speed * t) % span - self.major
-        x = self.x0 * bw + self.sway * np.sin(2 * math.pi * self.freq * t + self.phase)
+        pad = 2.0 * float(self.major.max())
+        span_y = bh + pad
+        span_x = bw + pad
+        # Graceful swirling fall: gentle breeze + wide S-curve sway + brief updrafts
+        w = 2 * math.pi * self.freq * t + self.phase
+        y = (self.y0 * span_y + self.speed * t - 0.18 * self.sway * np.cos(w)) % span_y - self.major
+        x = (self.x0 * span_x + self.wind_x * t + self.sway * np.sin(w)) % span_x - self.major
         cx, cy = area.points(x, y)
         cover = np.zeros(area.shape, np.uint8)
-        angles = self.angle0 + self.spin * t
+        angles = np.radians(self.angle0 + self.spin * t + 28.0 * np.sin(w))
+        swivel = 0.25 + 0.75 * np.abs(np.cos(2 * math.pi * self.flutter * t + self.phase))
+        cos_a = np.cos(angles)
+        sin_a = np.sin(angles)
         for i in range(cx.size):
-            cv2.ellipse(
-                cover,
-                (round(cx[i] * 16), round(cy[i] * 16)),
-                (max(round(self.major[i] * 16), 1), max(round(self.minor[i] * 16), 1)),
-                float(angles[i]),
-                0,
-                360,
-                int(self.shade[i]),
-                -1,
-                cv2.LINE_AA,
-                shift=4,
+            px, py = float(cx[i]), float(cy[i])
+            rx = float(self.major[i])
+            ry = float(self.minor[i] * swivel[i])
+            ca, sa = float(cos_a[i]), float(sin_a[i])
+            # 6-point pointed leaf silhouette (tapered tip & base, curved sides)
+            local = (
+                (-rx, 0.0),
+                (-0.35 * rx, -ry),
+                (0.35 * rx, -0.85 * ry),
+                (rx, 0.0),
+                (0.35 * rx, 0.85 * ry),
+                (-0.35 * rx, ry),
             )
+            pts = np.array(
+                [[round((px + lx * ca - ly * sa) * 16), round((py + lx * sa + ly * ca) * 16)] for lx, ly in local],
+                dtype=np.int32,
+            )
+            cv2.fillConvexPoly(cover, pts, int(self.shade[i]), cv2.LINE_AA, shift=4)
         _blend_cover(out8, area, cover, self.colour, self.particle_opacity(e))
 
 
@@ -555,19 +566,24 @@ class Mist(EffectState):
 
 
 class Glow(EffectState):
-    """An additive soft ellipse filling the region, pulsing between 0.85 and 1.0 at speed Hz."""
+    """An additive warm luminous core + soft halo filling the region with an organic breathing pulse."""
 
     def setup(self) -> None:
         bw, bh = self.local_size
-        gx = (np.arange(bw, dtype=np.float32) + 0.5 - bw / 2) / (bw / 2)
-        gy = (np.arange(bh, dtype=np.float32) + 0.5 - bh / 2) / (bh / 2)
+        gx = (np.arange(bw, dtype=np.float32) + 0.5 - bw / 2) / max(bw / 2, 1.0)
+        gy = (np.arange(bh, dtype=np.float32) + 0.5 - bh / 2) / max(bh / 2, 1.0)
         rho = np.sqrt(gx[None, :] ** 2 + gy[:, None] ** 2)
-        soft = min(max(self.defaults.size * self.k / (0.5 * min(bw, bh)), 0.05), 1.0)
-        self.field = _smooth((1.0 - rho) / soft).astype(np.float32)
+        soft = min(max(self.defaults.size * self.k / max(0.5 * min(bw, bh), 1.0), 0.15), 1.0)
+        core = np.exp(-2.6 * rho * rho)
+        halo = _smooth((1.0 - rho) / soft)
+        self.field = np.ascontiguousarray(
+            (0.55 * core + 0.45 * halo) * _smooth(1.0 - rho), dtype=np.float32
+        )
         self.phase = float(self.rng.uniform(0, 2 * math.pi))
 
     def draw(self, out8, area, t, e):
-        pulse = 0.925 + 0.075 * math.sin(2 * math.pi * self.defaults.speed * t + self.phase)
+        w = 2 * math.pi * self.defaults.speed * t + self.phase
+        pulse = 0.65 + 0.29 * math.sin(w) + 0.08 * math.sin(2.13 * w + 1.1)
         alpha = self.field * (self.defaults.strength * self.intensity * pulse * e)
         _blend_dense(out8, area, area.place(alpha), self.colour, additive=True)
 
@@ -609,6 +625,112 @@ class WaterRipple(EffectState):
         )
 
 
+class DustMotes(EffectState):
+    """Floating warm dust motes and soft foreground bokeh orbs drifting in gentle swirling
+    currents. Works on indoor and outdoor pages without cutting."""
+
+    def setup(self) -> None:
+        d, n, rng = self.defaults, self.count(), self.rng
+        bw, bh = self.local_size
+        self.x0 = rng.uniform(0, bw, n)
+        self.y0 = rng.uniform(0, bh, n)
+        # Fine natural motes: 85% tiny motes, 15% slightly softer motes (never oversized blobs).
+        is_bokeh = rng.random(n) < 0.15
+        base_r = max(d.size * self.k / 2.0, 0.8)
+        radii = np.where(
+            is_bokeh,
+            base_r * rng.uniform(1.1, 1.6, n),
+            base_r * rng.uniform(0.45, 0.95, n),
+        )
+        self.sprites = [_gaussian_sprite(max(float(r), 0.75)) for r in radii]
+        self.opacity_scale = np.where(is_bokeh, rng.uniform(0.22, 0.45, n), rng.uniform(0.55, 1.0, n))
+        drift = d.speed * self.speed_factor() * self.short
+        self.vx = rng.uniform(-0.6, 0.9, n) * drift
+        self.vy = rng.uniform(-0.9, -0.2, n) * drift
+        self.sway_x = rng.uniform(8.0, 26.0, n) * self.k
+        self.sway_y = rng.uniform(5.0, 16.0, n) * self.k
+        self.fx = rng.uniform(0.06, 0.16, n)
+        self.fy = rng.uniform(0.05, 0.14, n)
+        self.phase = rng.uniform(0, 2 * math.pi, n)
+        self.twinkle = rng.uniform(0.18, 0.45, n)
+
+    def draw(self, out8, area, t, e):
+        bw, bh = self.local_size
+        xs = (self.x0 + self.vx * t + self.sway_x * np.sin(2 * np.pi * self.fx * t + self.phase)) % bw
+        ys = (self.y0 + self.vy * t + self.sway_y * np.cos(2 * np.pi * self.fy * t + self.phase)) % bh
+        tw = 0.45 + 0.55 * (0.5 + 0.5 * np.sin(2 * np.pi * self.twinkle * t + self.phase))
+        amounts = self.defaults.strength * self.intensity * self.opacity_scale * tw * e
+        px, py = area.points(xs, ys)
+        for i in range(len(self.sprites)):
+            a = float(amounts[i])
+            if a > 1e-4:
+                _blend_sprite(out8, area, float(px[i]), float(py[i]), self.sprites[i], a, self.colour, True)
+
+
+class Sunbeams(EffectState):
+    """Soft diagonal volumetric light shafts drifting and breathing gently across the scene."""
+
+    def setup(self) -> None:
+        d, rng = self.defaults, self.rng
+        bw, bh = self.local_size
+        n = max(2, min(8, round(d.count * (0.5 + 0.5 * self.intensity))))
+        self.n = n
+        self.angle = math.radians(rng.uniform(22.0, 34.0))
+        self.centers = rng.uniform(0.12, 0.88, n)
+        self.widths = rng.uniform(0.05, 0.13, n)
+        self.phase = rng.uniform(0, 2 * math.pi, n)
+        self.freq = rng.uniform(0.08, 0.18, n) * max(d.speed / 0.08, 0.25)
+        self.drift = rng.uniform(0.02, 0.05, n)
+        gx = (np.arange(bw, dtype=np.float32) + 0.5) / max(bw, 1)
+        gy = (np.arange(bh, dtype=np.float32) + 0.5) / max(bh, 1)
+        # Coordinate perpendicular to the diagonal shaft, plus top-to-bottom fade.
+        self.proj = np.ascontiguousarray(
+            gx[None, :] * math.cos(self.angle) - gy[:, None] * math.sin(self.angle)
+        )
+        # Fade gently towards the bottom and softly at the side borders.
+        vert = np.clip(1.15 - 0.85 * gy, 0.0, 1.0)
+        taper = _taper(bw, bh, EDGE_TAPER_PX * self.k * 2.0)
+        self.envelope = np.ascontiguousarray((vert[:, None] * taper).astype(np.float32))
+
+    def draw(self, out8, area, t, e):
+        bw, bh = self.local_size
+        acc = np.zeros((bh, bw), dtype=np.float32)
+        for i in range(self.n):
+            shift = self.drift[i] * math.sin(2 * math.pi * self.freq[i] * t + self.phase[i])
+            pulse = 0.65 + 0.35 * math.sin(2 * math.pi * (self.freq[i] * 1.37) * t + self.phase[i])
+            dist = (self.proj - (self.centers[i] + shift)) / self.widths[i]
+            acc += np.exp(-0.5 * dist * dist) * pulse
+        alpha = np.clip(acc, 0.0, 1.2) * self.envelope * (self.defaults.strength * self.intensity * e)
+        _blend_dense(out8, area, area.place(alpha), self.colour, additive=True)
+
+
+class LightFlicker(EffectState):
+    """Organic warm light modulation (candle, lamp, fireplace, magic lantern) using three
+    incommensurate frequencies over a warm core + wide feathered halo."""
+
+    def setup(self) -> None:
+        bw, bh = self.local_size
+        gx = (np.arange(bw, dtype=np.float32) + 0.5 - bw / 2) / max(bw / 2, 1.0)
+        gy = (np.arange(bh, dtype=np.float32) + 0.5 - bh / 2) / max(bh / 2, 1.0)
+        rho = np.sqrt(gx[None, :] ** 2 + gy[:, None] ** 2)
+        self.field = (0.65 * np.exp(-1.4 * rho * rho) + 0.35 * _smooth(1.0 - rho)) * _smooth(1.0 - rho)
+        self.field = np.ascontiguousarray(self.field, dtype=np.float32)
+        self.p1 = float(self.rng.uniform(0, 2 * math.pi))
+        self.p2 = float(self.rng.uniform(0, 2 * math.pi))
+        self.p3 = float(self.rng.uniform(0, 2 * math.pi))
+
+    def draw(self, out8, area, t, e):
+        s = self.defaults.speed
+        wave = (
+            0.50 * math.sin(2 * math.pi * (0.45 * s) * t + self.p1)
+            + 0.32 * math.sin(2 * math.pi * (1.17 * s) * t + self.p2)
+            + 0.18 * math.sin(2 * math.pi * (2.63 * s) * t + self.p3)
+        )
+        flicker = 0.52 + 0.48 * wave
+        alpha = self.field * (self.defaults.strength * self.intensity * flicker * e)
+        _blend_dense(out8, area, area.place(alpha), self.colour, additive=True)
+
+
 EFFECT_TYPES: dict[str, type[EffectState]] = {
     "rain": Rain,
     "snow": Snow,
@@ -618,8 +740,172 @@ EFFECT_TYPES: dict[str, type[EffectState]] = {
     "smoke": Smoke,
     "mist": Mist,
     "glow": Glow,
+    "dust_motes": DustMotes,
+    "sunbeams": Sunbeams,
+    "light_flicker": LightFlicker,
 }
 assert set(EFFECT_TYPES) == set(EFFECTS), "one implementation per effect in the vocabulary"
+
+
+# --- storybook micro-overlays -------------------------------------------------------------
+
+
+class MicroOverlayState:
+    """Lightweight illustrated storybook accents (sparkles, Zzz, music notes, hearts, motion
+    lines) rendered procedurally with anti-aliased OpenCV geometry and optional beat timing."""
+
+    FADE_S = 0.35
+
+    def __init__(self, spec: MicroOverlay, short: int, rng: np.random.Generator) -> None:
+        self.spec = spec
+        self.colour = _rgb255(spec.colour)
+        self.k = short / REFERENCE_SIDE
+        self.rng = rng
+        x0, y0, x1, y1 = spec.box
+        self.box = (x0, y0, x1, y1)
+        self.w = max(1, x1 - x0)
+        self.h = max(1, y1 - y0)
+        n = 6 if spec.type == "sparkles" else 3 if spec.type in ("zzz", "music_notes", "hearts") else 8
+        self.n = n
+        self.rx = rng.uniform(0.15, 0.85, n)
+        self.ry = rng.uniform(0.15, 0.85, n)
+        self.phase = rng.uniform(0.0, 1.0, n)
+        self.scale = rng.uniform(0.75, 1.25, n)
+        self.period = rng.uniform(2.2, 3.6, n)
+
+    def _window(self, t: float) -> float:
+        s = self.spec
+        if t < s.start_s:
+            return 0.0
+        fade_in = min(1.0, (t - s.start_s) / self.FADE_S)
+        fade_out = 1.0
+        if s.end_s is not None:
+            if t > s.end_s:
+                return 0.0
+            fade_out = min(1.0, (s.end_s - t) / self.FADE_S)
+        return fade_in * fade_out
+
+    def draw(self, out8: np.ndarray, t: float, e: float, page_scale: float) -> None:
+        win = self._window(t)
+        alpha_base = min(1.0, self.spec.intensity * page_scale) * win * e
+        if alpha_base <= 1e-3:
+            return
+        x0, y0, x1, y1 = self.box
+        bw, bh = self.w, self.h
+        cover = np.zeros((bh, bw), dtype=np.uint8)
+        kind = self.spec.type
+        base_sz = max(6.0, min(bw, bh) * 0.14)
+
+        if kind == "sparkles":
+            for i in range(self.n):
+                age = (t / self.period[i] + self.phase[i]) % 1.0
+                pulse = math.sin(math.pi * age) ** 2
+                if pulse < 0.08:
+                    continue
+                cx = int(round(self.rx[i] * bw))
+                cy = int(round(self.ry[i] * bh))
+                r = max(3, int(round(base_sz * self.scale[i] * (0.5 + 0.7 * pulse))))
+                shade = int(min(255, round(255 * pulse)))
+                # 4-point illustrated star
+                pts = np.array(
+                    [
+                        [cx, cy - r],
+                        [cx + r // 4, cy - r // 4],
+                        [cx + r, cy],
+                        [cx + r // 4, cy + r // 4],
+                        [cx, cy + r],
+                        [cx - r // 4, cy + r // 4],
+                        [cx - r, cy],
+                        [cx - r // 4, cy - r // 4],
+                    ],
+                    dtype=np.int32,
+                )
+                cv2.fillConvexPoly(cover, pts[[0, 1, 4, 5]], shade, cv2.LINE_AA)
+                cv2.fillConvexPoly(cover, pts[[2, 3, 6, 7]], shade, cv2.LINE_AA)
+                cv2.circle(cover, (cx, cy), max(1, r // 3), shade, -1, cv2.LINE_AA)
+
+        elif kind == "zzz":
+            for i in range(self.n):
+                age = (t / 3.4 + i / self.n) % 1.0
+                fade = math.sin(math.pi * age)
+                if fade < 0.08:
+                    continue
+                cx = int(round(bw * (0.35 + 0.35 * age + 0.06 * math.sin(2 * math.pi * age))))
+                cy = int(round(bh * (0.88 - 0.78 * age)))
+                sz = max(6, int(round(base_sz * (0.65 + 0.85 * age))))
+                thick = max(2, int(round(sz * 0.18)))
+                shade = int(min(255, round(255 * fade)))
+                pts = np.array(
+                    [
+                        [cx - sz // 2, cy - sz // 2],
+                        [cx + sz // 2, cy - sz // 2],
+                        [cx - sz // 2, cy + sz // 2],
+                        [cx + sz // 2, cy + sz // 2],
+                    ],
+                    dtype=np.int32,
+                )
+                cv2.polylines(cover, [pts], False, shade, thick, cv2.LINE_AA)
+
+        elif kind == "music_notes":
+            for i in range(self.n):
+                age = (t / 3.2 + i / self.n) % 1.0
+                fade = math.sin(math.pi * age)
+                if fade < 0.08:
+                    continue
+                cx = int(round(bw * (self.rx[i] + 0.1 * math.sin(2 * math.pi * age + i))))
+                cy = int(round(bh * (0.88 - 0.76 * age)))
+                r = max(4, int(round(base_sz * 0.45 * self.scale[i])))
+                shade = int(min(255, round(255 * fade)))
+                thick = max(2, int(round(r * 0.35)))
+                cv2.ellipse(cover, (cx, cy), (r, max(2, int(r * 0.7))), -25, 0, 360, shade, -1, cv2.LINE_AA)
+                stem_x = cx + r - 1
+                stem_top = cy - int(r * 2.8)
+                cv2.line(cover, (stem_x, cy), (stem_x, stem_top), shade, thick, cv2.LINE_AA)
+                flag = np.array(
+                    [[stem_x, stem_top], [stem_x + r, stem_top + r], [stem_x + int(r * 0.6), stem_top + int(r * 1.7)]],
+                    dtype=np.int32,
+                )
+                cv2.polylines(cover, [flag], False, shade, thick, cv2.LINE_AA)
+
+        elif kind == "hearts":
+            for i in range(self.n):
+                age = (t / 3.0 + i / self.n) % 1.0
+                fade = math.sin(math.pi * age)
+                if fade < 0.08:
+                    continue
+                cx = int(round(bw * (self.rx[i] + 0.08 * math.sin(2 * math.pi * age))))
+                cy = int(round(bh * (0.85 - 0.72 * age)))
+                r = max(4, int(round(base_sz * 0.55 * (0.6 + 0.6 * fade))))
+                shade = int(min(255, round(255 * fade)))
+                cv2.circle(cover, (cx - r // 2, cy - r // 4), r // 2, shade, -1, cv2.LINE_AA)
+                cv2.circle(cover, (cx + r // 2, cy - r // 4), r // 2, shade, -1, cv2.LINE_AA)
+                tri = np.array([[cx - r, cy - r // 6], [cx + r, cy - r // 6], [cx, cy + r]], dtype=np.int32)
+                cv2.fillConvexPoly(cover, tri, shade, cv2.LINE_AA)
+
+        elif kind == "motion_lines":
+            cx, cy = bw // 2, bh // 2
+            rad_in = min(bw, bh) * 0.30
+            rad_out = min(bw, bh) * 0.48
+            for i in range(self.n):
+                ang = (2 * math.pi * i / self.n) + 0.15 * math.sin(t * 2.5 + i)
+                pulse = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(2 * math.pi * (t / 1.4 + self.phase[i])))
+                shade = int(min(255, round(255 * pulse)))
+                r0 = rad_in + (rad_out - rad_in) * 0.15 * (1 - pulse)
+                r1 = rad_out
+                p0 = (int(round(cx + r0 * math.cos(ang))), int(round(cy + r0 * math.sin(ang))))
+                p1 = (int(round(cx + r1 * math.cos(ang))), int(round(cy + r1 * math.sin(ang))))
+                cv2.line(cover, p0, p1, shade, max(2, int(round(2.5 * self.k))), cv2.LINE_AA)
+
+        ys, xs = np.nonzero(cover)
+        if ys.size == 0:
+            return
+        a = cover[ys, xs].astype(np.float32) * (alpha_base / 255.0)
+        region = out8[y0:y1, x0:x1]
+        v = region[ys, xs].astype(np.float32)
+        if kind == "sparkles":
+            region[ys, xs] = np.clip(v + self.colour * a[:, None] + 0.5, 0, 255).astype(np.uint8)
+        else:
+            region[ys, xs] = np.clip(v + (self.colour - v) * a[:, None] + 0.5, 0, 255).astype(np.uint8)
 
 
 # --- loading a page -----------------------------------------------------------------------
@@ -632,7 +918,7 @@ class PageAnimation:
     original: np.ndarray  # H×W×3 float32 0..1
     original8: np.ndarray  # H×W×3 uint8 (the picture as shown when still)
     base: np.ndarray  # background with static layers baked in, H×W×3 float32
-    layers: list[LayerState]  # ascending z, plan order for ties
+    layers: list[LayerState]  # ascending z, plan order for ties (pre-layered hero pages only)
     effects: list[EffectState]  # plan order (intensity 0 dropped)
     rects: list[Rect]  # dirty rects recomputed every frame
     settings: AnimationSettings
@@ -642,6 +928,8 @@ class PageAnimation:
     static_rects: dict[str, Rect] = field(default_factory=dict)
     details: list[DetailWarp] = field(default_factory=list)
     layer_details: dict[str, list[DetailWarp]] = field(default_factory=dict)
+    depth_renderer: DepthParallaxRenderer | None = None
+    micro_overlays: list[MicroOverlayState] = field(default_factory=list)
 
     @property
     def width(self) -> int:
@@ -711,9 +999,82 @@ def _outside_equal(a: np.ndarray, b: np.ndarray, rects: Iterable[Rect]) -> bool:
     return bool(np.array_equal(a[keep], b[keep]))
 
 
+def prelayered_dir(folder: BookFolder, page_number: int) -> Path:
+    """Optional pre-layered RGBA art directory for selected hero pages (no SAM/LaMa cutting)."""
+    return folder.illustrations / "layers" / f"page_{page_number:02d}"
+
+
+def _load_prelayered(
+    plan: MotionPlan, layers_folder: Path, original8: np.ndarray
+) -> tuple[np.ndarray, list[LayerState]]:
+    """Load pre-layered background.png + RGBA layer PNGs (with optional layers.json manifest)."""
+    height, width = original8.shape[:2]
+    manifest_path = layers_folder / MANIFEST
+    states: list[LayerState] = []
+    if manifest_path.is_file():
+        manifest = _read_manifest(layers_folder)
+        bg_path = layers_folder / manifest.get("background", "background.png")
+        background8 = _read_rgb(bg_path) if bg_path.is_file() else original8.copy()
+        if background8.shape != original8.shape:
+            raise AnimationError(
+                f"{layers_folder}: background {background8.shape[1]}x{background8.shape[0]} ≠ "
+                f"picture {width}x{height}"
+            )
+        by_name = {entry.get("name"): entry for entry in manifest["layers"]}
+        for _index, lay in sorted(enumerate(plan.layers), key=lambda p: (p[1].z, p[0])):
+            entry = by_name.get(lay.name)
+            if entry is None:
+                raise AnimationError(f"{manifest_path}: no layer {lay.name!r}")
+            if entry.get("empty"):
+                continue
+            rgba = _read_layer(layers_folder / str(entry.get("file")), entry.get("size"))
+            offset = entry.get("offset") or (0, 0)
+            states.append(
+                LayerState(
+                    lay,
+                    rgba,
+                    (int(offset[0]), int(offset[1])),
+                    bool(
+                        lay.motions
+                        or lay.depth
+                        or any(d.layer == lay.name and d.amplitude > 0 for d in plan.details)
+                    ),
+                )
+            )
+        return background8, states
+
+    # Auto-discover pre-layered RGBA PNGs by layer name (full-frame or cropped with box offset).
+    bg_path = layers_folder / "background.png"
+    background8 = _read_rgb(bg_path) if bg_path.is_file() else original8.copy()
+    if background8.shape != original8.shape:
+        raise AnimationError(
+            f"{layers_folder}: background {background8.shape[1]}x{background8.shape[0]} ≠ "
+            f"picture {width}x{height}"
+        )
+    for _index, lay in sorted(enumerate(plan.layers), key=lambda p: (p[1].z, p[0])):
+        layer_file = layers_folder / f"{lay.name}.png"
+        if not layer_file.is_file():
+            continue
+        rgba = _read_layer(layer_file, None)
+        offset = (0, 0) if (rgba.shape[1], rgba.shape[0]) == (width, height) else (lay.box[0], lay.box[1])
+        states.append(
+            LayerState(
+                lay,
+                rgba,
+                offset,
+                bool(
+                    lay.motions
+                    or lay.depth
+                    or any(d.layer == lay.name and d.amplitude > 0 for d in plan.details)
+                ),
+            )
+        )
+    return background8, states
+
+
 def load_page_animation(
     plan: MotionPlan,
-    layers_folder: Path,
+    layers_folder: Path | None,
     picture: Path,
     settings: AnimationSettings,
     scale: float,
@@ -721,38 +1082,45 @@ def load_page_animation(
     page_number: int,
     fps: int,
     frames: int,
+    *,
+    depth_map: np.ndarray | None = None,
 ) -> PageAnimation:
-    """Load one page's picture, cut and effects for a section of `frames` frames at `fps`.
+    """Load one page's picture, optional 2.5D depth map, optional pre-layered RGBA layers,
+    atmospheric effects, storybook micro-overlays, and local details.
 
-    Geometry (z, depth, pivot, motions, effects) comes from the plan; files, offsets and sizes from
-    the cut manifest. Raises AnimationError when the files can't be used."""
+    No SAM or LaMa cutting is required: when `layers_folder` is None or does not exist, the
+    uncut illustration is animated directly with 2.5D depth parallax, overlays, and details."""
     if frames < 1 or fps < 1:
         raise ValueError(f"need frames ≥ 1 and fps ≥ 1, got {frames}, {fps}")
-    layers_folder = Path(layers_folder)
-    manifest = _read_manifest(layers_folder)
     original8 = _read_rgb(Path(picture))
-    background8 = _read_rgb(layers_folder / manifest.get("background", "background.png"))
-    if background8.shape != original8.shape:
-        raise AnimationError(
-            f"{layers_folder}: background {background8.shape[1]}x{background8.shape[0]} ≠ "
-            f"picture {original8.shape[1]}x{original8.shape[0]}"
-        )
     height, width = original8.shape[:2]
-    by_name = {entry.get("name"): entry for entry in manifest["layers"]}
-    states: list[LayerState] = []
-    for _index, lay in sorted(enumerate(plan.layers), key=lambda p: (p[1].z, p[0])):
-        entry = by_name.get(lay.name)
-        if entry is None:
-            raise AnimationError(f"{layers_folder / MANIFEST}: no layer {lay.name!r}")
-        if entry.get("empty"):
-            continue
-        rgba = _read_layer(layers_folder / str(entry.get("file")), entry.get("size"))
-        offset = entry.get("offset") or (0, 0)
-        states.append(
-            LayerState(lay, rgba, (int(offset[0]), int(offset[1])), bool(
-                lay.motions or lay.depth or any(d.layer == lay.name and d.amplitude > 0 for d in plan.details)
-            ))
-        )
+
+    if layers_folder is not None and Path(layers_folder).is_dir() and plan.layers:
+        background8, states = _load_prelayered(plan, Path(layers_folder), original8)
+    else:
+        background8 = original8.copy()
+        states = []
+
+    depth_renderer: DepthParallaxRenderer | None = None
+    if depth_map is not None:
+        dp = plan.depth
+        if dp is None or (dp.enabled and dp.strength > 0):
+            strength = dp.strength if dp is not None else 1.0
+            motion = dp.motion if dp is not None else "orbit"
+            period_s = dp.period_s if dp is not None else 8.0
+            focus_depth = dp.focus_depth if dp is not None else 0.55
+            dof = dp.dof if dp is not None else 0.0
+            d_arr = depth_map
+            if d_arr.shape != (height, width):
+                d_arr = cv2.resize(d_arr, (width, height), interpolation=cv2.INTER_CUBIC)
+            depth_renderer = DepthParallaxRenderer(
+                d_arr,
+                strength=strength,
+                motion=motion,
+                period_s=period_s,
+                focus_depth=focus_depth,
+                dof=dof,
+            )
 
     anim = PageAnimation(
         original=original8.astype(np.float32) / 255.0,
@@ -765,6 +1133,7 @@ def load_page_animation(
         scale=scale,
         fps=fps,
         frames=frames,
+        depth_renderer=depth_renderer,
     )
     for detail in plan.details:
         if detail.amplitude <= 0:
@@ -793,6 +1162,8 @@ def load_page_animation(
     envelopes = {ls.layer.name: _envelope(anim, ls) for ls in states if ls.moving}
     rects = [r for r in envelopes.values() if r is not None]
     rects.extend(d.box for d in anim.details if not d.empty)
+    if depth_renderer is not None:
+        rects = [(0, 0, width, height)]
     k = anim.short / REFERENCE_SIDE
     for index, spec in enumerate(plan.effects):
         intensity = min(1.0, spec.intensity * scale)
@@ -836,10 +1207,20 @@ def load_page_animation(
             rects.append(area_rect)
         anim.effects.append(effect)
 
-    # Outside the dirty rects the persistent picture stays the original. That is right only when
-    # the cut background equals the original there (static layers are at rest, so their boxes
-    # are allowed to differ by the cut's feather); otherwise recompute the whole picture.
-    if not _outside_equal(background8, original8, [*rects, *anim.static_rects.values()]):
+    for index, ov in enumerate(plan.micro_overlays):
+        if ov.intensity <= 0:
+            continue
+        anim.micro_overlays.append(
+            MicroOverlayState(
+                ov,
+                anim.short,
+                np.random.default_rng(seed_for(slug, page_number, 100 + index, ov.type)),
+            )
+        )
+
+    if rects != [(0, 0, width, height)] and not _outside_equal(
+        background8, original8, [*rects, *anim.static_rects.values()]
+    ):
         rects = [(0, 0, width, height)]
     anim.rects = rects
     return anim
@@ -858,7 +1239,9 @@ class PageEligibility:
     scale: float = 1.0
     plan_sha: str = ""
     manifest_sha: str = ""
-    files_sha: tuple[tuple[str, str], ...] = ()  # (file name, sha256) of each listed cut file
+    files_sha: tuple[tuple[str, str], ...] = ()  # (file name, sha256) of each pre-layered file
+    depth_sha: str = ""  # sha256 of cached Depth Anything V2 map, when present
+    layers_dir: Path | None = None  # pre-layered art folder, when present
 
 
 def _is_real(value: object) -> bool:
@@ -876,9 +1259,11 @@ def page_eligibility(
     animation_config: dict | None = None,
     limits: Limits | None = None,
 ) -> PageEligibility:
-    """Check a page in order: animation off, `animation: false` in the script, the plan (none,
-    unreadable config, stale, invalid, no picture), then the cut. Reads files; never raises for
-    a page that just can't animate (it is still, with the reason)."""
+    """Check whether a story page can animate.
+
+    SAM + LaMa cutting is no longer required: a page animates whenever it has a current motion
+    plan with active 2.5D depth parallax, atmospheric effects, storybook micro-overlays, local
+    details, or pre-layered RGBA assets under `illustrations/layers/page_NN/`."""
     if not settings.enabled:
         return PageEligibility(False, "animation off")
     override = script_page.get("animation")
@@ -896,7 +1281,6 @@ def page_eligibility(
     if plan_result is None and not path.exists():
         return PageEligibility(False, f"no plan – run {plan_cmd}")
     try:
-        config = animation_config if animation_config is not None else read_config(root)
         active_limits = limits if limits is not None else load_limits(Path(root) / "config")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         where = Path(root) / "config" / LIMITS_FILE
@@ -910,25 +1294,51 @@ def page_eligibility(
         return PageEligibility(False, f"invalid plan ({st.detail}) – re-run {plan_cmd}")
     if st.state == "no_picture" or st.plan is None:
         return PageEligibility(False, f"no picture ({st.detail})")
-    try:
-        cut, why = cut_state(folder, st.plan, config)
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        where = Path(root) / "config" / LIMITS_FILE
-        return PageEligibility(False, f"animation config unreadable – {where}: no usable {exc}")
-    if cut != "cut":
-        return PageEligibility(False, why)
-    out = layers_dir(folder, number)
+
     try:
         plan_sha = sha256_file(path)
-        manifest_sha = sha256_file(out / MANIFEST)
-        manifest = json.loads((out / MANIFEST).read_text(encoding="utf-8"))
-        files_sha = tuple((name, sha256_file(out / name)) for name in manifest_files(manifest))
-    except (OSError, ValueError) as exc:  # changed between the checks and the hash
-        return PageEligibility(False, f"files changed while checking ({exc})")
+    except OSError as exc:
+        return PageEligibility(False, f"plan unreadable ({exc})")
+
+    # Optional pre-layered art folder (`illustrations/layers/page_NN/`) for selected hero pages.
+    pre_dir = prelayered_dir(folder, number)
+    active_layers_dir: Path | None = None
+    manifest_sha = ""
+    files_sha: tuple[tuple[str, str], ...] = ()
+    present: set[str] = set()
+    if pre_dir.is_dir() and st.plan.layers:
+        active_layers_dir = pre_dir
+        man_path = pre_dir / MANIFEST
+        try:
+            if man_path.is_file():
+                manifest_sha = sha256_file(man_path)
+                manifest = json.loads(man_path.read_text(encoding="utf-8"))
+                files_sha = tuple((name, sha256_file(pre_dir / name)) for name in manifest_files(manifest))
+                present = {entry.get("name") for entry in manifest["layers"] if not entry.get("empty")}
+            else:
+                found: list[tuple[str, str]] = []
+                bg = pre_dir / "background.png"
+                if bg.is_file():
+                    found.append(("background.png", sha256_file(bg)))
+                for lay in st.plan.layers:
+                    lf = pre_dir / f"{lay.name}.png"
+                    if lf.is_file():
+                        found.append((lf.name, sha256_file(lf)))
+                        present.add(lay.name)
+                files_sha = tuple(sorted(found))
+        except (OSError, ValueError) as exc:
+            return PageEligibility(False, f"pre-layered files unreadable ({exc})")
+
+    # Optional cached 2.5D depth map (`build/depth/page_NN.png`).
+    d_png = depth_png_path(folder, number)
+    depth_sha = ""
+    if d_png.is_file():
+        try:
+            depth_sha = sha256_file(d_png)
+        except OSError:
+            depth_sha = ""
+
     scale = settings.intensity * (float(override) if override is not None else 1.0)
-    # A valid plan and cut do not imply local animation: the planner can deliberately
-    # keep every layer still. Use the camera-only path and report it honestly in Studio.
-    present = {entry.get("name") for entry in manifest["layers"] if not entry.get("empty")}
     moving = any(
         layer.name in present
         and (
@@ -944,21 +1354,35 @@ def page_eligibility(
         for effect in st.plan.effects
     )
     details = any(d.amplitude > 0 and (not d.layer or d.layer in present) for d in st.plan.details)
-    if scale <= 0 or not (moving or effects or details):
-        return PageEligibility(False, "camera only – no active layer motion or effects")
-    return PageEligibility(True, "", st.plan, scale, plan_sha, manifest_sha, files_sha)
+    micro = any(m.intensity > 0 for m in st.plan.micro_overlays)
+    has_depth = bool(depth_sha) and (
+        st.plan.depth is None or (st.plan.depth.enabled and st.plan.depth.strength > 0)
+    )
+    if scale <= 0 or not (moving or effects or details or micro or has_depth):
+        return PageEligibility(False, "camera only – no active depth parallax, motion or effects")
+    return PageEligibility(
+        True,
+        "",
+        st.plan,
+        scale,
+        plan_sha,
+        manifest_sha,
+        files_sha,
+        depth_sha,
+        active_layers_dir,
+    )
 
 
 def animated_key(still_key: str, el: PageEligibility, settings: AnimationSettings) -> str:
-    """An animated section's key: its still key plus the plan and cut identities (the manifest
-    and the bytes of every layer and background file it lists), the animation
-    settings, the page's scale and the animator version (Global constraints)."""
+    """An animated section's key: its still key plus the plan, depth map, optional pre-layered
+    assets, animation settings, page scale, and animator version."""
     return _hash(
         {
             "still": still_key,
             "plan": el.plan_sha,
             "manifest": el.manifest_sha,
             "files": [list(f) for f in el.files_sha],
+            "depth": el.depth_sha,
             "settings": asdict(settings),
             "scale": el.scale,
             "animation_version": ANIMATION_VERSION,
@@ -1017,6 +1441,8 @@ class PageRenderer:
             pic[y0:y1, x0:x1] = anim.base[y0:y1, x0:x1]
         for detail in anim.details:
             detail.apply(pic, t, e * anim.scale)
+        if anim.depth_renderer is not None:
+            pic[...] = anim.depth_renderer.warp(pic, t, e, anim.scale)
         warps: dict[str, tuple[np.ndarray, Rect, np.ndarray]] = {}
         for ls in self.moving:
             m = anim.local_matrix(ls, t, e)
@@ -1045,6 +1471,8 @@ class PageRenderer:
             area = self._area(fx, warps)
             if area is not None:
                 fx.draw(self.out8, area, t, e)
+        for ov in anim.micro_overlays:
+            ov.draw(self.out8, t, e, anim.scale)
         return self.out8
 
 

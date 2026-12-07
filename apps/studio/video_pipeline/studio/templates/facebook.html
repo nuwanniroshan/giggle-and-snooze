@@ -18,7 +18,7 @@
   <p class="stage-detail">The Meta App credentials are at <code>{{ c.client_file }}</code>.</p>
   {% else %}
   <p class="stage-detail">No usable Meta App client is set up: {{ c.client_reason }}</p>
-  <p class="small muted">Create a Meta App with Facebook Login (redirect URI <code>http://127.0.0.1:8765/facebook/callback</code>) and save <code>{"app_id": "...", "app_secret": "..."}</code> as <code>{{ c.client_file }}</code>.</p>
+  <p class="small muted">Create a Meta App with Facebook Login (redirect URI <code>https://127.0.0.1:7001/facebook/callback</code>, run Studio with <code>--https</code>) and save <code>{"app_id": "...", "app_secret": "..."}</code> as <code>{{ c.client_file }}</code>.</p>
   {% endif %}
 </section>
 <section class="panel" id="facebook-page">

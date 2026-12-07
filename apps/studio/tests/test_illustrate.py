@@ -967,3 +967,83 @@ def test_video_cover_retries_an_unwanted_subtitle(tmp_path, cover_settings):
     _paint(fake, cover_settings, tmp_path, tmp_path / "cover_front.png", lines)
     assert len(fake.paints) == 2
     assert any("subtitle read as" in line for line in lines)
+
+
+def test_cover_painting_uses_library_temp_dir_not_os_temp(tmp_path, cover_settings):
+    import tempfile
+
+    book_dir = tmp_path / "books" / "lantern"
+    (book_dir / "illustrations").mkdir(parents=True)
+    (book_dir / "book.json").write_text("{}", encoding="utf-8")
+    target = book_dir / "illustrations" / "cover_front.png"
+    cwds: list[Path] = []
+    fake = FakeCoverCodex([GOOD])
+
+    def capture_cwd(command, *, cwd, **kwargs):
+        cwds.append(Path(cwd))
+        return fake(command, cwd=cwd, **kwargs)
+
+    from video_pipeline.illustrate import paint_titled_cover
+
+    paint_titled_cover(
+        Path("codex"),
+        "PROMPT",
+        None,
+        target,
+        words=(TITLE, SUBTITLE),
+        settings=cover_settings,
+        root=tmp_path,
+        run=capture_cwd,
+        log=lambda _msg: None,
+    )
+    assert cwds
+    os_temp = Path(tempfile.gettempdir()).resolve()
+    expected_tmp = (tmp_path / "tmp").resolve()
+    for cwd in cwds:
+        assert cwd.resolve().parent == expected_tmp
+        assert cwd.resolve().parent != os_temp
+
+
+def test_read_bytes_resilient_repairs_and_retries_permission_error(tmp_path, monkeypatch):
+    from video_pipeline import illustrate as module
+
+    target = tmp_path / "lantern-cover-1024.png"
+    target.write_bytes(b"PNG-DATA")
+    attempts = 0
+    repairs: list[Path] = []
+    real_read_bytes = Path.read_bytes
+
+    def flaky_read_bytes(self):
+        nonlocal attempts
+        if self == target and attempts < 2:
+            attempts += 1
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", flaky_read_bytes)
+    monkeypatch.setattr(module, "_repair_windows_permissions", repairs.append)
+    assert module._read_bytes_resilient(target, delays=(0.0, 0.0)) == b"PNG-DATA"
+    assert repairs == [target]
+    assert attempts == 2
+
+
+def test_cover_painting_retries_when_generated_image_is_unreadable(
+    tmp_path, cover_settings, monkeypatch
+):
+    from video_pipeline import illustrate as module
+
+    fake, lines = FakeCoverCodex([GOOD, GOOD]), []
+    calls = 0
+    real_reader = module._read_bytes_resilient
+
+    def fail_first_image(path: Path, **kwargs):
+        nonlocal calls
+        if path.suffix == ".png" and calls == 0:
+            calls += 1
+            raise module.IllustrateError(f"{path.name}: permission denied reading generated file")
+        return real_reader(path, **kwargs)
+
+    monkeypatch.setattr(module, "_read_bytes_resilient", fail_first_image)
+    _paint(fake, cover_settings, tmp_path, tmp_path / "cover_front.png", lines)
+    assert len(fake.paints) == 2
+    assert any("permission denied" in line for line in lines)

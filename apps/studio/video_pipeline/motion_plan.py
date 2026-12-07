@@ -31,7 +31,20 @@ from video_pipeline.file_hash import sha256_file
 from video_pipeline.library import PROJECT_ROOT, BookFolder, LibraryError, book_folder
 
 MOTIONS = ("sway", "bob", "rotate", "breathe", "shift")
-EFFECTS = ("rain", "snow", "fireflies", "falling_leaves", "water_ripple", "smoke", "mist", "glow")
+EFFECTS = (
+    "rain",
+    "snow",
+    "fireflies",
+    "falling_leaves",
+    "water_ripple",
+    "smoke",
+    "mist",
+    "glow",
+    "dust_motes",
+    "sunbeams",
+    "light_flicker",
+)
+MICRO_OVERLAYS = ("sparkles", "zzz", "music_notes", "hearts", "motion_lines")
 PLAN_DIR = "animation"
 LIMITS_FILE = "animation.json"
 RESERVED_LAYER_NAMES = frozenset({"background"})  # cut_layers writes background.png
@@ -115,11 +128,43 @@ class Region(_Strict):
 
 class Effect(_Strict):
     type: Literal[
-        "rain", "snow", "fireflies", "falling_leaves", "water_ripple", "smoke", "mist", "glow"
+        "rain",
+        "snow",
+        "fireflies",
+        "falling_leaves",
+        "water_ripple",
+        "smoke",
+        "mist",
+        "glow",
+        "dust_motes",
+        "sunbeams",
+        "light_flicker",
     ]
     region: Region | None = None
     intensity: float = Field(ge=0, le=1)
     colour: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class DepthParallax(_Strict):
+    """Whole-image 2.5D depth parallax driven by Depth Anything V2 Small (no SAM/LaMa cutting)."""
+
+    enabled: bool = True
+    strength: float = Field(default=1.0, ge=0, le=2.0, allow_inf_nan=False)
+    motion: Literal["orbit", "drift", "push", "pan"] = "orbit"
+    period_s: float = Field(default=8.0, ge=3.0, le=20.0, allow_inf_nan=False)
+    focus_depth: float = Field(default=0.55, ge=0.1, le=0.9, allow_inf_nan=False)
+    dof: float = Field(default=0.0, ge=0.0, le=1.0, allow_inf_nan=False)
+
+
+class MicroOverlay(_Strict):
+    """Lightweight illustrated storybook accent (sparkles, Zzz, music notes, hearts, motion lines)."""
+
+    type: Literal["sparkles", "zzz", "music_notes", "hearts", "motion_lines"]
+    box: tuple[int, int, int, int]
+    colour: str = Field(default="#fff4c2", pattern=r"^#[0-9a-fA-F]{6}$")
+    intensity: float = Field(default=0.85, ge=0.0, le=1.0, allow_inf_nan=False)
+    start_s: float = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    end_s: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
 
 
 class PictureId(_Strict):
@@ -134,9 +179,11 @@ class MotionPlan(_Strict):
     picture: PictureId
     provider: str = ""
     written_at: str = ""
-    layers: list[Layer] = Field(min_length=1)
-    effects: list[Effect] = []
+    layers: list[Layer] = Field(default_factory=list)
+    effects: list[Effect] = Field(default_factory=list)
     details: list[DetailMotion] = Field(default_factory=list, max_length=12)
+    depth: DepthParallax | None = None
+    micro_overlays: list[MicroOverlay] = Field(default_factory=list, max_length=6)
 
 
 def _loc(err: dict) -> str:
@@ -250,6 +297,12 @@ def rule_problems(
             x, y, r, s = layer.box
             if not (x <= a < c <= r and y <= b < d <= s):
                 out.append(f"{where}.box: must be inside its layer box")
+    for i, ov in enumerate(plan.micro_overlays):
+        where = f"micro_overlays[{i}]"
+        if not _box_inside(ov.box, w, h):
+            out.append(f"{where}.box: outside the picture or has no area")
+        if ov.end_s is not None and ov.end_s <= ov.start_s:
+            out.append(f"{where}.end_s: must be greater than start_s")
     return out
 
 
@@ -296,6 +349,10 @@ def subject_selection_problems(plan: MotionPlan) -> list[str]:
     ]
     active_effects = [effect for effect in plan.effects if effect.intensity > 0]
     active_details = [d for d in plan.details if d.amplitude > 0]
+    active_micro = [m for m in plan.micro_overlays if m.intensity > 0]
+    has_depth = plan.depth is not None and plan.depth.enabled and plan.depth.strength > 0
+    if has_depth or active_micro:
+        return []
     if not moving and not active_effects and not active_details:
         return []
     if any(share(d.box) >= MIN_SUBJECT_AREA for d in active_details):
@@ -442,70 +499,39 @@ class PlanTools:
         return {"saved": True, "errors": []}
 
 
-PLAN_PROMPT = """You plan gentle loop animation for one children's picture-book illustration.
+PLAN_PROMPT = """You plan gentle living-page animation for one children's picture-book illustration.
 The picture is attached. It is {width}x{height} pixels; all coordinates are in these pixels.
 Page text: {text}
 What the picture shows: {prompt}
 Characters: {characters}
-Choose 1-{max_layers} layers by STORY IMPORTANCE and SCREEN PRESENCE, not ease of cutting. \
-First assess every named character shown on this page. Prefer a complete main character with \
-a small purposeful movement. A seated or grounded character \
-needs support "grounded", depth 0, no bob/shift, and restrained sway around its support. \
-Prefer a local chest breathe detail to scaling the whole body. Next consider \
-substantial scenery such as a large bush, tree crown, curtain or water region. Only then add \
-small clouds, grass tufts or props as secondary accents. At least one moving subject's tight \
-box must cover 5% of the frame, or use a scene-appropriate effect over a substantial region. \
-Never pad boxes to meet this requirement. Tiny details alone will be refused by the save tool. \
-This is cutout animation with bounded local deformation, not skeletal rigging. \
-Do not detach heads, limbs, facial features, shells or overlapping body parts: there is no \
-reconstructed joint or hidden anatomy behind them. Do not translate a shape clipped by the frame. A bounded detail wholly inside it can move safely while its perimeter stays fixed. \
-Prefer one clean movement over several risky ones. Aim for at least one clearly visible local \
-movement during normal playback, not just camera zoom. A plant can sway about its soil-line \
-pivot while its pot stays fixed; grounded does not mean motionless. Choose a sufficiently large \
-safe subject and amplitude to read at video size: a tiny shape rotating a fraction of a degree \
-is effectively still. Use the allowed limits below without exceeding them. If nothing can move \
-cleanly, consider a scene-appropriate effect over a meaningful area; do not add unrelated weather \
-or decorative effects just to pass this check. Only when neither movement nor an effect is safe, \
-use one layer with motions [] and depth 0; explain why the main characters and substantial \
-scenery cannot move safely in that layer's description and your final line. \
-Include points on every intended \
-component (in heavy-ink-outline art, cover every dark/light hair mass, torso, both arms/cuffs, \
-and held props so the segmenter does not slice off sleeves, hair, or props); exclude nearby \
-characters. Place include_points well inside solid parts of the subject (avoid thin hair wisps, \
-narrow shafts, or edges) and place exclude_points clearly outside the subject's outline (at least \
-10 px away from edges; never on a held prop or inside the subject's silhouette). Use depth 0 for grounded subjects to avoid sliding. \
-For each: name (snake_case), description, a tight box \
-[x0,y0,x1,y1], optional include_points/exclude_points, z (higher = in front), depth \
-(0 far .. 1 near), pivot [x,y] where it would hinge, and motions from {motions} \
-(amplitude: degrees for sway/rotate max {rot}; fraction of the shorter side for bob/shift \
-max {shift}; scale fraction for breathe max {breathe}; period_s {pmin}-{pmax}; phase 0-1; \
-shift needs direction [dx,dy] with each in -1..1, not both 0). Add 0-{max_effects} effects from {effects} that fit the scene, \
-each with intensity 0-1, optional region {{"box": [...]}} or {{"layer": name}}, optional \
-colour #rrggbb.
-Keep movement gentle but perceptible, with a visible change within 2-4 seconds. Check that the \
-chosen amplitudes and effect area/intensity will be visible at normal viewing size, rather than \
-only when zoomed in. For free-floating subjects with enough clearance, use periods of 3-6 seconds. \
-For grounded characters start at 0.5-1 degree sway; do not amplify every motion to its limit. \
-For scene-appropriate effects, start around intensity 0.4-0.7 rather than near-zero values. \
-These are visual targets, not minimums: avoid clipping, sliding feet or distracting motion. \
-Use optional details (at most 12) for localized life: each has type breathe/sway/blink/flow, \
-box [x0,y0,x1,y1], description, amplitude, period_s (2-12), phase (0-1), optional layer name, \
-direction [dx,dy] (default [0,1]), and angle_deg for a slanted eye. Coordinates always refer \
-to the original picture. Set layer when the detail belongs to a moving cutout; its box must \
-fit inside that layer box. Without layer it deforms static scenery before cutouts are drawn. \
-Do not place a background detail over a moving character. Boundaries are pinned with an \
-elliptical falloff; keep regions tight and avoid neighboring objects. Breathe expands only \
-the selected chest region; sway shifts only a cloak tip, hand or leaf region; flow is a \
-travelling refractive wave along direction (waterfalls [0,1], streams along visible flow). \
-For these use amplitude 0.01-0.04 of the region's shorter side (max 0.05). Blink is brief \
-0-1 eye compression, not a painted eyelid: use only a clearly visible eye, a tight box with \
-surrounding skin, amplitude 0.7-1, period 4-8 s, and angle_deg matching its tilt. Skip if \
-the eye is too small or obscured. Leave feet, rocks, banks and bridges outside deforming regions. \
-Assess every main character for a safe local detail, including frame-clipped characters. \
-Effects must have a visible scene source: mist at water, smoke at chimneys, glow at a light or \
-magic object. Do not add fireflies to a daytime scene without story justification. Localize \
-effects, avoid conflicting weather, and prefer 1-2 purposeful effects to decoration. \
-Call save_motion_plan with {{"layers": [...], "effects": [...], "details": [...]}}; \
+This pipeline uses whole-image 2.5D depth parallax (Depth Anything V2 Small), natural scene-driven \
+atmospheric effects, and bounded local deformations — NOT SAM cutout slicing.
+1. Depth parallax (`depth`): almost every page should enable 2.5D depth parallax:
+   {{"enabled": true, "strength": 1.15-1.45, "motion": "orbit"|"drift"|"push"|"pan", \
+"period_s": 6-9, "focus_depth": 0.5-0.65, "dof": 0.0-0.2}}. \
+Vary the motion across pages: use "orbit" for cozy hero scenes with clear foreground/background depth, \
+"push" for dramatic reveals, "drift" for gentle nighttime scenes, "pan" for wide vistas.
+2. Natural atmospheric effects (`effects`, 1-{max_effects} from {effects}):
+   Choose 2-3 vivid, scene-matched effects (intensity 0.65-0.95) — never decorative or cartoon particles:
+   - Lamps, candles, fireplaces, lanterns, glowing flowers: `light_flicker` or `glow` with a GENEROUS \
+halo box (2.5-3.5x the lamp's diameter, centered on the light) so warm light visibly blooms onto the \
+surrounding scene rather than clipping inside the bright bulb.
+   - Chimneys, tea steam, campfires: `smoke` localized above the source.
+   - Water, brooks, puddles, ocean: `water_ripple` covering the full water surface.
+   - Weather & sky: `rain`, `snow`, `falling_leaves` (autumn/windy — use a wide region covering most of \
+the air/canopy/stream so leaves visibly swirl and swivel across the scene), `mist` (fog/woods/water), \
+`sunbeams` (wide diagonal shaft region from the window/canopy), `fireflies` (broad twilight/garden \
+region), `dust_motes` (broad sunlit air region).
+   Each effect has type, intensity 0-1, optional region {{"box": [x0,y0,x1,y1]}}, optional colour #rrggbb.
+3. Optional uncut local details (`details`, 1-6):
+   Bounded deformation with pinned boundaries (no cutting): `breathe`, `sway`, `blink`, `flow`. \
+Coordinates refer to the original picture; leave `layer` omitted (null). Use amplitude 0.035-0.05 and \
+period_s 3.5-5.5 for visible foliage/branch/lantern `sway` (set `direction` to `[1, 0]` or `[0.9, 0.3]` \
+for horizontal wind sway, NOT `[0, 1]`), `flow` on water/curtains, and `breathe` on sleeping characters; \
+use 0.75-1.0 for clean eye `blink` (period_s 4-7, angle_deg matching eye tilt).
+4. Leave `layers` as `[]` and `micro_overlays` as `[]` (no cartoon symbols, sparks, notes, or SAM cutouts; \
+max_layers {max_layers}, motions {motions}, rot {rot}, shift {shift}, breathe {breathe}, period_s {pmin}-{pmax}).
+Call save_motion_plan with {{"layers": [], "depth": {{...}}, "effects": [...], "micro_overlays": [], "details": [...]}}; \
 fix every error it returns and save again (at most {saves} saves). Finish with one short line."""
 
 
@@ -598,7 +624,9 @@ def plan_page(
             f"Revise the box or guide points to fix this and save again:\n- {feedback}"
         )
     refusals: list[str] = ["no attempts configured"]
-    with tempfile.TemporaryDirectory(prefix="kiddo-plan-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="kiddo-plan-", dir=folder.temp_dir, ignore_cleanup_errors=True
+    ) as tmp:
         out = Path(tmp) / "plan.json"
         for attempt in range(1, attempts + 1):
             text = base

@@ -352,3 +352,33 @@ def test_publish_gates_confirm_status_older_cut_check_and_csrf(s, fb_secrets):
     assert chk.status_code == 303
     assert fake_client.checked == ["FB100_555"]
     assert "not found on Facebook" in s.client.get(f"/books/{PILOT_SLUG}").text
+
+
+def test_studio_https_scheme_and_local_tls_cert(tmp_path, fb_secrets):
+    from starlette.testclient import TestClient
+
+    from video_pipeline.studio import app as studio_app
+
+    cert_path, key_path = studio_app.ensure_local_tls_cert(tmp_path / "tls")
+    assert cert_path.is_file()
+    assert key_path.is_file()
+    # Calling again reuses the existing pair without regenerating
+    cert_bytes = cert_path.read_bytes()
+    assert studio_app.ensure_local_tls_cert(tmp_path / "tls") == (cert_path, key_path)
+    assert cert_path.read_bytes() == cert_bytes
+
+    make_root(tmp_path)
+    with_client(fb_secrets)
+    paths = sb.StudioPaths(root=tmp_path)
+    runner = sj.JobRunner(paths.studio_dir, cwd=tmp_path)
+    try:
+        app = studio_app.create_app(paths, runner=runner, port=7001, scheme="https")
+        assert "https://127.0.0.1:7001" in app.state.studio.allowed_origins
+        assert "https://localhost:7001" in app.state.studio.allowed_origins
+        client = TestClient(app, base_url="https://127.0.0.1:7001")
+        resp = client.post("/facebook/connect", follow_redirects=False)
+        assert resp.status_code == 303
+        qs = parse_qs(urlparse(resp.headers["location"]).query)
+        assert qs["redirect_uri"] == ["https://127.0.0.1:7001/facebook/callback"]
+    finally:
+        runner.close()

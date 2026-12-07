@@ -258,12 +258,15 @@ def run_codex(
     timeout_s: float = AGENT_TIMEOUT_S,
     on_event: Callable[[AgentEvent], None] | None = None,
     max_refused_saves: int = MAX_SAVES,
+    temp_root: Path | None = None,
 ) -> AgentResult:
     """Run the agent in an empty temporary directory; keep its JSONL log and stderr.
 
     The agent is stopped at the time limit or once `max_refused_saves` saves were refused (FR-7).
     """
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    work_parent = temp_root if temp_root is not None else log_path.parent / ".tmp"
+    work_parent.mkdir(parents=True, exist_ok=True)
     stderr_path = log_path.with_suffix(".stderr.log")
     events: list[AgentEvent] = []
     refused = 0
@@ -271,7 +274,9 @@ def run_codex(
     with (
         # Windows helpers may briefly retain the working directory after Codex exits.
         # Best-effort cleanup must not discard a completed generation (WinError 32).
-        tempfile.TemporaryDirectory(prefix="kiddo-agent-", ignore_cleanup_errors=True) as workdir,
+        tempfile.TemporaryDirectory(
+            prefix="kiddo-agent-", dir=work_parent, ignore_cleanup_errors=True
+        ) as workdir,
         log_path.open("w", encoding="utf-8") as log,
         stderr_path.open("w", encoding="utf-8") as stderr,
     ):

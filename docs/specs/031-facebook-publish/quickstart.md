@@ -7,8 +7,7 @@ A producer's guide: connect the project's Facebook Page once, then for each book
 1. Open [Meta for Developers](https://developers.facebook.com/apps/) and create an app (**Business** or **Other → Business**).
 2. Add the **Facebook Login for Business** (or **Facebook Login**) product.
 3. Under **Facebook Login → Settings → Valid OAuth Redirect URIs**, add:
-   - `http://127.0.0.1:8765/facebook/callback` (for Studio)
-   - `http://127.0.0.1/` (or localhost loopback if connecting from CLI)
+   - `https://127.0.0.1:7001/facebook/callback` (run Studio with `./start.sh --https` or `.\start.bat --https`)
 4. Ensure your account has admin/content access on your Facebook Page and the app has **pages_show_list**, **pages_read_engagement**, and **pages_manage_posts** permissions.
 5. Copy your **App ID** and **App Secret** from **App Settings → Basic** and save `~/.config/kiddo/facebook/client_secret.json` (or `$KIDDO_FACEBOOK_DIR/client_secret.json`):
 

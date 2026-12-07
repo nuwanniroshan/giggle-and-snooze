@@ -122,6 +122,7 @@ class Cue:
     sound: Sound
     start: float
     end: float
+    gain_db: float = 0.0
 
 
 def _block(script: dict, section: str) -> dict:
@@ -138,18 +139,48 @@ def _names(script: dict, section: str, previous: list[str]) -> list[str]:
 
 
 def ambience_problems(script: dict, library: Library) -> list[str]:
-    """One line per `ambience` name that is not in the library, naming the page."""
+    """One line per `ambience` or `sfx_cues` sound name that is not in the library."""
     blocks = [
         ("intro", script["intro"]),
         *[(f"page {p['page_number']}", p) for p in script["pages"]],
         ("outro", script["outro"]),
     ]
-    return [
+    out = [
         f"{where}: unknown sound {name!r}"
         for where, block in blocks
         for name in block.get("ambience", [])
         if name.lower() not in library.sounds
     ]
+    for where, block in blocks:
+        for cue in block.get("sfx_cues", []):
+            if not isinstance(cue, dict):
+                continue
+            name = str(cue.get("sound", "")).strip()
+            if name and name.lower() not in library.sounds:
+                out.append(f"{where}: unknown sfx_cue sound {name!r}")
+    return out
+
+
+def _sfx_cue_start(
+    cue: dict,
+    section_start: float,
+    section_end: float,
+    timing: dict | None,
+    lead_in: float,
+) -> float:
+    """Resolve a timed spot SFX cue's start time in seconds on the episode timeline."""
+    offset = float(cue.get("offset_s", 0.0))
+    if "line" in cue and isinstance(cue["line"], int) and timing and timing.get("lines"):
+        idx = cue["line"]
+        lines = timing["lines"]
+        if 0 <= idx < len(lines):
+            return max(section_start, section_start + lead_in + float(lines[idx]["start"]) + offset)
+    if "at_s" in cue:
+        return max(section_start, section_start + lead_in + float(cue["at_s"]) + offset)
+    if "at_fraction" in cue:
+        frac = min(max(float(cue["at_fraction"]), 0.0), 1.0)
+        return section_start + (section_end - section_start) * frac + offset
+    return max(section_start, section_start + lead_in + offset)
 
 
 def build_cues(
@@ -157,9 +188,13 @@ def build_cues(
     sections: list[Section],
     times: list[tuple[float, float]],
     library: Library,
+    *,
+    timings: dict[str, dict] | None = None,
+    lead_in: float = 0.0,
 ) -> list[Cue]:
     """Cues for the episode: a loopable sound on consecutive sections is one cue (AC-2.4);
-    an `sfx` gets its own cue per section so it plays once at each page's start (AC-2.6)."""
+    an `sfx` in `ambience` plays once at each page's start (AC-2.6); entries in `sfx_cues`
+    play at exact line-synced or timed moments inside the section."""
     cues: list[Cue] = []
     open_runs: dict[str, int] = {}  # loopable name -> index in cues
     previous: list[str] = []
@@ -179,6 +214,16 @@ def build_cues(
             else:
                 open_runs[name] = len(cues)
                 cues.append(Cue(sound, start, end))
+        if section.name != "back-cover":
+            block = _block(script, section.name)
+            sec_timing = (timings or {}).get(section.track or section.name)
+            for spot in block.get("sfx_cues", []):
+                if not isinstance(spot, dict) or not spot.get("sound"):
+                    continue
+                sound = library.get(str(spot["sound"]))
+                cue_start = _sfx_cue_start(spot, start, end, sec_timing, lead_in)
+                if cue_start < end:
+                    cues.append(Cue(sound, cue_start, end, gain_db=float(spot.get("gain_db", 0.0))))
     return cues
 
 
@@ -260,6 +305,8 @@ def render_bed(
     xf = round(audio.loop_crossfade * sample_rate)
     for cue in cues:
         data = _normalized(cue.sound.kind, decoded[cue.sound.name], audio)
+        if cue.gain_db:
+            data = data * (10 ** (cue.gain_db / 20.0))
         start = round(cue.start * sample_rate)
         end = min(length, round(cue.end * sample_rate))
         if end <= start:

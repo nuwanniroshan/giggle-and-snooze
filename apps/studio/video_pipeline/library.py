@@ -117,11 +117,18 @@ def normalize_books_dir(path: str | Path) -> Path:
 
 
 def workspace_dir_for(books_dir: Path) -> Path:
-    """Shared mutable workspace parent for `drafts/` and `build/` alongside `books_dir`."""
+    """Shared mutable workspace parent for `drafts/`, `build/` and `tmp/` alongside `books_dir`."""
     resolved = Path(books_dir)
     if resolved.name == "books" and resolved.parent != Path(resolved.anchor):
         return resolved.parent
     return resolved / ".studio"
+
+
+def temp_dir_for(books_dir: Path) -> Path:
+    """Workspace temp directory inside the books library (`<library>/tmp`), created on demand."""
+    path = workspace_dir_for(books_dir) / "tmp"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def default_books_dir() -> Path:
@@ -223,6 +230,10 @@ class BookFolder:
     @property
     def build_dir(self) -> Path:
         return self.folder / "build"
+
+    @property
+    def temp_dir(self) -> Path:
+        return temp_dir_for(self.resolved_books_dir)
 
 
 def book_folder(

@@ -71,46 +71,67 @@
         "colour": "#ffffff"
       },
       "fireflies": {
-        "count": 40,
-        "speed": 0.25,
-        "size": 7.0,
-        "strength": 0.9,
+        "count": 48,
+        "speed": 0.3,
+        "size": 10.0,
+        "strength": 1.0,
         "colour": "#ffe08a"
       },
       "falling_leaves": {
-        "count": 14,
-        "speed": 0.08,
-        "size": 14.0,
+        "count": 24,
+        "speed": 0.11,
+        "size": 22.0,
         "strength": 1.0,
-        "colour": "#c8862e"
+        "colour": "#d9822b"
       },
       "water_ripple": {
         "count": 0,
-        "speed": 0.5,
-        "size": 38.0,
-        "strength": 4.0,
+        "speed": 0.75,
+        "size": 34.0,
+        "strength": 6.0,
         "colour": "#ffffff"
       },
       "smoke": {
         "count": 6,
         "speed": 0.03,
         "size": 80.0,
-        "strength": 0.35,
+        "strength": 0.4,
         "colour": "#d9d4cc"
       },
       "mist": {
         "count": 0,
-        "speed": 0.01,
+        "speed": 0.014,
         "size": 220.0,
-        "strength": 0.25,
+        "strength": 0.32,
         "colour": "#e8eef2"
       },
       "glow": {
         "count": 0,
-        "speed": 0.2,
-        "size": 60.0,
-        "strength": 0.25,
-        "colour": "#fff2c4"
+        "speed": 0.42,
+        "size": 70.0,
+        "strength": 0.62,
+        "colour": "#fff0b8"
+      },
+      "dust_motes": {
+        "count": 45,
+        "speed": 0.045,
+        "size": 5.5,
+        "strength": 0.62,
+        "colour": "#fff3d1"
+      },
+      "sunbeams": {
+        "count": 6,
+        "speed": 0.14,
+        "size": 150.0,
+        "strength": 0.36,
+        "colour": "#fff5d6"
+      },
+      "light_flicker": {
+        "count": 0,
+        "speed": 1.35,
+        "size": 180.0,
+        "strength": 0.58,
+        "colour": "#ffdf9e"
       }
     }
   },

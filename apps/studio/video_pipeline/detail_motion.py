@@ -37,7 +37,7 @@ class DetailWarp:
         self.rx, self.ry = xx - cx, yy - cy
         nx = self.rx / max(1, (x1 - x0 - 1) / 2)
         ny = self.ry / max(1, (y1 - y0 - 1) / 2)
-        self.weight = np.maximum(0, 1 - nx * nx - ny * ny) ** 2
+        self.weight = np.maximum(0, 1 - nx * nx - ny * ny) ** 1.35
         self.short = min(x1 - x0, y1 - y0)
 
     def apply(self, image: np.ndarray, t: float, strength: float) -> None:
@@ -49,8 +49,9 @@ class DetailWarp:
         amount = s.amplitude * min(strength, 2.0)
         if s.type == "breathe":
             # Radial expansion within the patch, pinned at its perimeter.
-            dx = -self.rx * amount * wave * self.weight
-            dy = -self.ry * amount * wave * self.weight
+            scale = amount * 1.6 * wave * self.weight
+            dx = -self.rx * scale
+            dy = -self.ry * scale
         elif s.type == "blink":
             # One brief closure per cycle; rotate the compression axis for a slanted eye.
             # Stylised eye compression, not synthesized eyelid artwork.
@@ -113,7 +114,12 @@ class DetailWarp:
                 # A travelling refractive wave, not back-and-forth translation of the water.
                 along = self.rx * vx + self.ry * vy
                 wave = np.sin(2 * np.pi * (along / max(8, self.short * 0.45) - phase))
-            displacement = -amount * self.short * wave * self.weight
+            else:
+                # Organic wind-gust sway (still strictly periodic with period_s).
+                wave = 0.78 * math.sin(2 * math.pi * phase) + 0.22 * math.sin(
+                    4 * math.pi * phase + 0.7
+                )
+            displacement = -amount * 2.2 * self.short * wave * self.weight
             dx, dy = displacement * vx, displacement * vy
         x0, y0, x1, y1 = self.box
         patch = image[y0:y1, x0:x1]

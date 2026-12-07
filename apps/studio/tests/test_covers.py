@@ -211,7 +211,7 @@ def test_image_commands_configure_windows_sandbox(monkeypatch, platform):
     for command in commands:
         assert command[command.index("--sandbox") + 1] == "workspace-write"
         overrides = [command[i + 1] for i, arg in enumerate(command) if arg == "-c"]
-        assert ('windows.sandbox="elevated"' in overrides) == (platform == "win32")
+        assert ('windows.sandbox="unelevated"' in overrides) == (platform == "win32")
 
 
 def test_cover_command_attaches_only_page_and_no_style_line(tmp_path):  # AC-1.3

@@ -72,3 +72,27 @@ def test_server_args_and_build(tmp_path):
     )
     assert empty.layer_names == []
     assert camera_mcp.create_server(tools) is not None
+
+
+def test_max_share_refuses_oversized_qa_box_and_accepts_tighter_box(tmp_path):
+    args = camera_mcp.parse_args(
+        ["--layers", "", "--size", "100x100", "--out", str(tmp_path / "s.json"), "--max-share", "0.6"]
+    )
+    tools = camera_mcp.build_tools(args)
+    refused = tools.save_camera_subject(
+        {
+            "phrase": "wide path",
+            "box": [0, 0, 80, 80],  # 64% > 60%
+            "narration": [{"line": 0, "phrase": "wide scene", "box": [0, 0, 90, 90]}],
+        }
+    )
+    assert refused["saved"] is False
+    assert any("60%" in err for err in refused["errors"])
+    accepted = tools.save_camera_subject(
+        {
+            "phrase": "glowing flowers",
+            "box": [10, 10, 70, 70],  # 36% <= 60%
+            "narration": [{"line": 0, "phrase": "wide scene", "box": [0, 0, 90, 90]}],
+        }
+    )
+    assert accepted == {"saved": True, "errors": []}

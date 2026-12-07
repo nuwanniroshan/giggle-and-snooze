@@ -27,12 +27,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--layers", default="")
     parser.add_argument("--size", type=parse_size, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--max-share", type=float, default=None)
     return parser.parse_args(argv)
 
 
 def build_tools(args: argparse.Namespace) -> SubjectTools:
     names = [n.strip() for n in args.layers.split(",") if n.strip()]
-    return SubjectTools(names, args.size, args.out)
+    return SubjectTools(names, args.size, args.out, max_share=args.max_share)
 
 
 def create_server(tools: SubjectTools) -> MCPServer:

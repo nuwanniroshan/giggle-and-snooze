@@ -261,7 +261,12 @@ class Studio:
     """Request handlers bound to one studio root, job runner and stage command builder."""
 
     def __init__(
-        self, paths: sb.StudioPaths, runner: JobRunner, command_for: CommandFor, port: int
+        self,
+        paths: sb.StudioPaths,
+        runner: JobRunner,
+        command_for: CommandFor,
+        port: int,
+        scheme: str = "http",
     ) -> None:
         self.paths = paths
         self.runner = runner
@@ -272,7 +277,8 @@ class Studio:
         self.thumbs: dict[tuple[str, int], bytes] = {}  # (path, mtime_ns) → JPEG (spec 014)
         self.drafts = DraftStore(paths.root, paths.custom_books_dir)
         self.port = port
-        self.allowed_origins = {f"http://{HOST}:{port}", f"http://localhost:{port}"}
+        self.scheme = scheme
+        self.allowed_origins = {f"{scheme}://{HOST}:{port}", f"{scheme}://localhost:{port}"}
         # Spec 024: one consent in flight at a time; the factories are swapped in tests (None:
         # the real Google flow, client and revoke).
         self.youtube_pending: yapi.Pending | None = None
@@ -991,7 +997,8 @@ class Studio:
 
     def youtube_connect(self, request: Request) -> Response:
         folder = yapi.secrets_dir()
-        redirect = f"http://{HOST}:{self.port}/youtube/callback"
+        host = "localhost" if request.url.hostname == "localhost" else HOST
+        redirect = f"{self.scheme}://{host}:{self.port}/youtube/callback"
         try:
             scopes = self.youtube_settings().scopes
             pending = yapi.begin_consent(folder, redirect, scopes, time.time())
@@ -1142,7 +1149,8 @@ class Studio:
 
     def facebook_connect(self, request: Request) -> Response:
         folder = fapi.secrets_dir()
-        redirect = f"http://{HOST}:{self.port}/facebook/callback"
+        host = "localhost" if request.url.hostname == "localhost" else HOST
+        redirect = f"{self.scheme}://{host}:{self.port}/facebook/callback"
         try:
             settings = self.facebook_settings()
             pending = fapi.begin_consent(folder, redirect, settings.scopes, settings, time.time())
@@ -2403,12 +2411,13 @@ def create_app(
     runner: JobRunner | None = None,
     command_for: CommandFor = stage_command,
     port: int = DEFAULT_PORT,
+    scheme: str = "http",
 ) -> Starlette:
     """The studio app for `paths`; `runner` and `command_for` are injectable for tests. Without a
     `runner` one is created, which takes the studio lock (raises `StudioLocked` if it is held).
     Shutdown stops the running stage and releases the lock."""
     runner = runner or JobRunner(paths.studio_dir, cwd=PROJECT_ROOT)
-    studio = Studio(paths, runner, command_for, port)
+    studio = Studio(paths, runner, command_for, port, scheme=scheme)
     studio.drafts.mark_interrupted_all()  # a draft still writing belonged to a stopped studio
     sb.mark_autopilot_interrupted(paths)  # so did a running autopilot run (spec 021 AC-4.3)
 
@@ -2530,7 +2539,71 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port (default 7001)")
     parser.add_argument("--books-dir", type=Path, default=None, help="books library folder")
+    parser.add_argument(
+        "--https",
+        action="store_true",
+        help="serve over local HTTPS with an auto-generated self-signed certificate (needed for Facebook OAuth)",
+    )
     return parser.parse_args(argv)
+
+
+def _tls_dir() -> Path:
+    env = os.environ.get("KIDDO_TLS_DIR")
+    return Path(env) if env else Path.home() / ".config" / "kiddo" / "studio" / "tls"
+
+
+def ensure_local_tls_cert(folder: Path | None = None) -> tuple[Path, Path]:
+    """Return `(cert_pem, key_pem)` for localhost/127.0.0.1, generating a self-signed pair once."""
+    target = Path(folder) if folder is not None else _tls_dir()
+    cert_path = target / "cert.pem"
+    key_path = target / "key.pem"
+    if cert_path.is_file() and key_path.is_file():
+        return cert_path, key_path
+
+    import ipaddress
+    from datetime import timedelta
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    target.mkdir(parents=True, exist_ok=True)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    now = datetime.now(UTC)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=825))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [
+                    x509.DNSName("localhost"),
+                    x509.IPAddress(ipaddress.IPv4Address("127.0.0.1")),
+                ]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    key_bytes = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.TraditionalOpenSSL,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    cert_bytes = cert.public_bytes(serialization.Encoding.PEM)
+    key_path.write_bytes(key_bytes)
+    cert_path.write_bytes(cert_bytes)
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
+    return cert_path, key_path
 
 
 def _port_free(port: int) -> bool:
@@ -2549,15 +2622,21 @@ def main(argv: list[str] | None = None, paths: sb.StudioPaths | None = None) -> 
         print(f"error: port {args.port} is already in use", file=sys.stderr)
         return 1
     active_paths = paths or sb.StudioPaths(custom_books_dir=args.books_dir)
+    scheme = "https" if args.https else "http"
+    uvicorn_kwargs: dict[str, object] = {"host": HOST, "port": args.port, "log_level": "warning"}
+    if args.https:
+        cert_path, key_path = ensure_local_tls_cert()
+        uvicorn_kwargs["ssl_certfile"] = str(cert_path)
+        uvicorn_kwargs["ssl_keyfile"] = str(key_path)
     try:
-        app = create_app(active_paths, port=args.port)
+        app = create_app(active_paths, port=args.port, scheme=scheme)
     except StudioLocked:
         print("error: another studio is already running on this project", file=sys.stderr)
         return 1
     runner = app.state.studio.runner
     try:
-        print(f"Studio running at http://{HOST}:{args.port}", flush=True)
-        uvicorn.run(app, host=HOST, port=args.port, log_level="warning")
+        print(f"Studio running at {scheme}://{HOST}:{args.port}", flush=True)
+        uvicorn.run(app, **uvicorn_kwargs)
     finally:
         runner.stop()
         runner.close()

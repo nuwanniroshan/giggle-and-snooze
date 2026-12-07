@@ -148,8 +148,10 @@ def image_codex_flags() -> list[str]:
     flags = list(CODEX_FLAGS)
     # Ignoring user config also drops windows.sandbox. Without a backend,
     # Codex on Windows downgrades workspace-write to read-only.
+    # Use "unelevated" (restricted token of the current user) rather than "elevated"
+    # (separate CodexSandboxOffline user whose files the current user cannot read).
     if sys.platform == "win32":
-        flags += ["-c", 'windows.sandbox="elevated"']
+        flags += ["-c", 'windows.sandbox="unelevated"']
     return flags
 
 

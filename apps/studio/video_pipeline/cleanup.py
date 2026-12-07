@@ -272,7 +272,9 @@ def _ask_codex(
     base = cleanup_prompt(page, size, settings)
     feedback = ["no attempts configured"]
     number = int(page["page_number"])
-    with tempfile.TemporaryDirectory(prefix="kiddo-cleanup-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="kiddo-cleanup-", dir=folder.temp_dir, ignore_cleanup_errors=True
+    ) as tmp:
         out = Path(tmp) / "regions.json"
         for attempt in range(1, settings.attempts + 1):
             text = base
