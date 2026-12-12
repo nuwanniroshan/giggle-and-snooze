@@ -7,6 +7,12 @@
   <input type="hidden" name="run" value="{{ run_id }}">
   {% if index is not none %}<input type="hidden" name="index" value="{{ index }}">{% endif %}
   <label>Author <input type="text" name="author" value="{{ author }}" required></label>
+  <label>Book style
+    <select name="book_style">
+      <option value="dramatized">Dramatized Story (multi-character voices, logo fade, movie credits)</option>
+      <option value="read_aloud">Bedtime Read-Aloud (storyteller + kids Q&amp;A)</option>
+    </select>
+  </label>
   <label>Maximum pages
     <input type="number" name="pages" value="{{ settings.default_pages }}" min="{{ settings.page_range[0] }}" max="{{ settings.page_range[1] }}" required>
   </label>

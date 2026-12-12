@@ -320,6 +320,66 @@ def limit_peaks(mix: np.ndarray, limit: float, window_ms: float, sample_rate: in
         mix[start:end] *= _limiter_gain(mix[start:end], limit, width)
 
 
+def compute_voice_envelope(
+    voice_mix: np.ndarray,
+    sample_rate: int,
+    attack_s: float = 0.25,
+    release_s: float = 0.85,
+    threshold_dbfs: float = -34.0,
+) -> np.ndarray:
+    """Smooth 0..1 speech-activity envelope for natural music/ambience ducking (spec 034).
+
+    Measures short-window RMS in 20 ms hops, flags speech above `threshold_dbfs`, and applies a
+    fast look-ahead attack (`attack_s`) with a gentle bloom release (`release_s`) so music dips
+    just before narration starts and swells softly during pauses, page turns, intro, and outro.
+    """
+    n = len(voice_mix)
+    if n == 0:
+        return np.zeros(0, dtype=np.float64)
+    hop = max(1, round(0.02 * sample_rate))
+    n_frames = (n + hop - 1) // hop
+    padded = np.zeros(n_frames * hop, dtype=np.float64)
+    padded[:n] = voice_mix
+    frames = padded.reshape(n_frames, hop)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    thresh = 10 ** (threshold_dbfs / 20.0)
+    # Soft knee activity in [0, 1] over a 12 dB transition band
+    lo = thresh * 0.5
+    hi = thresh * 2.0
+    activity = np.clip((rms - lo) / max(hi - lo, 1e-12), 0.0, 1.0)
+
+    # Look-ahead: shift activity forward by half of attack_s so music starts dipping just before speech
+    lookahead_frames = max(0, round((attack_s * 0.5) / 0.02))
+    if lookahead_frames > 0 and n_frames > 1:
+        shifted = np.zeros_like(activity)
+        for k in range(lookahead_frames + 1):
+            shifted[: n_frames - k] = np.maximum(shifted[: n_frames - k], activity[k:])
+        activity = shifted
+
+    # Asymmetric exponential smoothing (fast attack, gentle release)
+    alpha_att = 1.0 - np.exp(-0.02 / max(attack_s * 0.4, 0.01))
+    alpha_rel = 1.0 - np.exp(-0.02 / max(release_s * 0.5, 0.02))
+    env_frames = np.empty(n_frames, dtype=np.float64)
+    cur = 0.0
+    for i, target in enumerate(activity):
+        alpha = alpha_att if target > cur else alpha_rel
+        cur += alpha * (target - cur)
+        env_frames[i] = cur
+
+    # Linearly interpolate frame envelope back to sample rate
+    x_frames = np.arange(n_frames, dtype=np.float64) * hop + hop * 0.5
+    x_samples = np.arange(n, dtype=np.float64)
+    return np.interp(x_samples, x_frames, env_frames)
+
+
+def apply_ducking(bed: np.ndarray, voice_env: np.ndarray, duck_db: float) -> np.ndarray:
+    """Attenuate `bed` smoothly by up to `duck_db` (negative dB) where `voice_env` is active."""
+    if duck_db >= 0.0 or len(bed) == 0:
+        return bed
+    gain_db = voice_env * duck_db
+    return bed * np.power(10.0, gain_db / 20.0)
+
+
 def mix_master(
     sections: list[Section],
     tracks: dict[str, np.ndarray],
@@ -327,6 +387,7 @@ def mix_master(
     cfg: RenderConfig,
     sample_rate: int,
     ambience: np.ndarray | None = None,
+    beds: object | None = None,
 ) -> np.ndarray:
     """The episode's mono float32 audio, exactly as long as the video.
 
@@ -334,11 +395,11 @@ def mix_master(
     `sfx_gain_db`) starts at each transition, i.e. the end of the previous section. The voice tracks
     are raised by `voice_gain_db` first (spec 012 FR-6). Peaks over `peak_dbfs` are held down by
     `limit_peaks`, a short look-ahead dip around each peak; the rest of the mix is untouched.
-    `ambience` (spec 007), a bed already levelled and exactly as long as the mix, is added just
-    before the peak limit; `None` gives the same output as before the bed existed.
+    `beds` (spec 034 `RenderedBeds`) ducks music and ambience gently under speech while keeping
+    spot SFX unducked; legacy `ambience` (spec 007) continues to work when `beds` is None.
     """
     length = round(total_frames(sections, cfg) / cfg.fps * sample_rate)
-    mix = np.zeros(length, dtype=np.float64)
+    voice_mix = np.zeros(length, dtype=np.float64)
     voice_gain = 10 ** (cfg.audio.voice_gain_db / 20)
     times = section_times(sections, cfg)
     for section, (start, end) in zip(sections, times, strict=True):
@@ -350,14 +411,43 @@ def mix_master(
         at = round((start + cfg.lead_in) * sample_rate)
         if at + len(track) > round(end * sample_rate):
             raise ValueError(f"track {section.track} is longer than section {section.name} allows")
-        mix[at : at + len(track)] += track * voice_gain
+        voice_mix[at : at + len(track)] += track * voice_gain
+
+    mix = voice_mix.copy()
     gain = 10 ** (cfg.audio.sfx_gain_db / 20)
     turn = np.asarray(page_turn, dtype=np.float64) * gain
-    for _start, end in times[:-1]:
+    for (sec_a, sec_b), (_start, end) in zip(
+        zip(sections, sections[1:], strict=False), times[:-1], strict=True
+    ):
+        # Skip paper page-turn sound on fades from cover-open/logo-open or into movie credits
+        if sec_a.kind in ("cover_open", "logo_open") or sec_b.kind == "credits":
+            continue
         at = round(end * sample_rate)
         piece = turn[: max(0, length - at)]
         mix[at : at + len(piece)] += piece
-    if ambience is not None:
+
+    if beds is not None:
+        music_arr = np.asarray(beds.music, dtype=np.float64)
+        amb_arr = np.asarray(beds.ambience, dtype=np.float64)
+        sfx_arr = np.asarray(beds.sfx, dtype=np.float64)
+        if len(music_arr) != length or len(amb_arr) != length or len(sfx_arr) != length:
+            raise ValueError(f"rendered beds must have {length} samples")
+        has_music = bool(np.any(music_arr))
+        has_amb = bool(np.any(amb_arr))
+        if has_music or has_amb:
+            env = compute_voice_envelope(
+                voice_mix,
+                sample_rate,
+                attack_s=cfg.audio.duck_attack_s,
+                release_s=cfg.audio.duck_release_s,
+            )
+            if has_music:
+                mix += apply_ducking(music_arr, env, cfg.audio.music_duck_db)
+            if has_amb:
+                mix += apply_ducking(amb_arr, env, cfg.audio.ambience_duck_db)
+        if np.any(sfx_arr):
+            mix += sfx_arr
+    elif ambience is not None:
         if len(ambience) != length:
             raise ValueError(f"ambience bed has {len(ambience)} samples, the mix has {length}")
         mix += np.asarray(ambience, dtype=np.float64)

@@ -57,6 +57,7 @@ from video_pipeline.tts import (
     download_model,
     pitch_shift,
 )
+from video_pipeline.voice_fx import apply_voice_effects, normalize_effects
 
 VOICE_CONFIG_KEYS = (
     "model",
@@ -146,8 +147,9 @@ def clip_key(
     tts_speed: float = 1.0,
     sentence_pause: float = 0.25,
     clause_pause: float = 0.1,
+    effects: tuple[str, ...] = (),
 ) -> str:
-    """Clip identity includes voice, role delivery and optional emotion delivery."""
+    """Clip identity includes voice, role delivery, optional emotion delivery, and voice effects."""
     # model.seed is deliberately left out: a seed change must not discard passing clips.
     identity: dict = {
         "text": spoken,
@@ -160,6 +162,8 @@ def clip_key(
         "revision": cfg.model.revision,
         "sample_rate": cfg.sample_rate,
     }
+    if effects:
+        identity["effects"] = list(effects)
     if delivery is not None and not delivery.is_neutral:
         identity["delivery"] = {
             "emotion": emotion,
@@ -188,6 +192,8 @@ class LineJob:
     tts_speed: float = 1.0
     sentence_pause: float = 0.25
     clause_pause: float = 0.1
+    pause_after: float | None = None
+    effects: tuple[str, ...] = ()
 
 
 def plan_jobs(
@@ -204,7 +210,9 @@ def plan_jobs(
         for role, member in script["cast"].items()
     }
     blends = cfg.raw.get("voice_blends", {})
-    for role in SPEAKERS:
+    is_dramatized = script.get("style") == "dramatized"
+    roles_to_check = list(cast) if is_dramatized else list(SPEAKERS)
+    for role in roles_to_check:
         voice = cast.get(role, {}).get("voice")
         if voice not in cfg.supported_voices:
             raise ConfigError(
@@ -216,25 +224,30 @@ def plan_jobs(
                 raise ConfigError(
                     f"voice blend {voice!r}: component {part!r} is not a supported voice"
                 )
-    seen: dict[str, str] = {}
-    for role in SPEAKERS:
-        voice = cast[role]["voice"]
-        if voice in seen:
-            raise ConfigError(
-                f"cast roles {seen[voice]!r} and {role!r} share the voice {voice!r}; "
-                "each role needs its own voice (AC-2.4)"
-            )
-        seen[voice] = role
+    if not is_dramatized:
+        seen: dict[str, str] = {}
+        for role in SPEAKERS:
+            voice = cast[role]["voice"]
+            if voice in seen:
+                raise ConfigError(
+                    f"cast roles {seen[voice]!r} and {role!r} share the voice {voice!r}; "
+                    "each role needs its own voice (AC-2.4)"
+                )
+            seen[voice] = role
     jobs: list[LineJob] = []
 
     def add(line_id: str, track: str, line: dict) -> None:
         speaker = line["speaker"]
-        voice = cast[speaker]["voice"]
-        semitones = cfg.pitch_semitones.get(speaker, 0.0)
-        role_delivery = cfg.raw.get("role_delivery", {}).get(speaker, {})
-        tts_speed = float(role_delivery.get("speed", 1.0))
-        sentence_pause = float(role_delivery.get("sentence_pause", 0.25))
-        clause_pause = float(role_delivery.get("clause_pause", 0.1))
+        member = cast[speaker]
+        voice = member["voice"]
+        default_pitch = cfg.pitch_semitones.get(speaker, 0.0)
+        semitones = float(member.get("pitch_semitones", default_pitch))
+        role_delivery = cfg.raw.get("role_delivery", {}).get(
+            speaker, cfg.raw.get("role_delivery", {}).get("storyteller", {})
+        )
+        tts_speed = float(member.get("speed", role_delivery.get("speed", 1.0)))
+        sentence_pause = float(member.get("sentence_pause", role_delivery.get("sentence_pause", 0.25)))
+        clause_pause = float(member.get("clause_pause", role_delivery.get("clause_pause", 0.1)))
         spoken = spoken_text(line["text"], prons)
         emotion, delivery = NEUTRAL, None
         if emotions is not None:
@@ -245,7 +258,32 @@ def plan_jobs(
                     f"(allowed: {', '.join(emotions.names)})"
                 )
             delivery = emotions.feeling(emotion)
-        extra = delivery.semitones if delivery else 0.0
+        raw_pause = line.get("pause_after")
+        pause_after = (
+            max(0.15, min(2.0, float(raw_pause)))
+            if isinstance(raw_pause, int | float) and not isinstance(raw_pause, bool)
+            else None
+        )
+        if is_dramatized and delivery is not None and not delivery.is_neutral:
+            # Apply speed natively in Kokoro (avoiding FFmpeg asetrate/atempo robotic artifacts)
+            # and shape intra-sentence pauses to match the emotional tone.
+            tts_speed = round(max(0.75, min(1.22, tts_speed * delivery.speed)), 3)
+            if emotion in ("whisper", "sleepy", "calm"):
+                sentence_pause = round(min(0.65, sentence_pause + 0.12), 3)
+                clause_pause = round(min(0.32, clause_pause + 0.06), 3)
+            elif emotion in ("excited", "surprised"):
+                sentence_pause = round(max(0.18, sentence_pause - 0.08), 3)
+                clause_pause = round(max(0.08, clause_pause - 0.04), 3)
+            extra = 0.0
+            post_speed = 1.0
+        else:
+            extra = delivery.semitones if delivery else 0.0
+            post_speed = delivery.speed if delivery else 1.0
+        raw_effects = line.get("effects") if line.get("effects") is not None else member.get("effects")
+        try:
+            effects = normalize_effects(raw_effects)
+        except ValueError as exc:
+            raise ConfigError(f"{line_id}: {exc}") from None
         jobs.append(
             LineJob(
                 line_id,
@@ -257,13 +295,26 @@ def plan_jobs(
                 word_count(line["text"]),
                 voice,
                 semitones + extra,
-                clip_key(spoken, voice, semitones, cfg, emotion, delivery, tts_speed, sentence_pause, clause_pause),
+                clip_key(
+                    spoken,
+                    voice,
+                    semitones,
+                    cfg,
+                    emotion,
+                    delivery,
+                    tts_speed,
+                    sentence_pause,
+                    clause_pause,
+                    effects,
+                ),
                 emotion,
-                delivery.speed if delivery else 1.0,
+                post_speed,
                 delivery.gain_db if delivery else 0.0,
                 tts_speed,
                 sentence_pause,
                 clause_pause,
+                pause_after,
+                effects,
             )
         )
 
@@ -450,6 +501,8 @@ def make_clip(
         measure = measure_clip(raw, trimmed, cfg.sample_rate, job.words, cfg.checks)
         problems = clip_problems(measure, cfg.checks)
         if not problems:
+            if job.effects:
+                trimmed = apply_voice_effects(trimmed, cfg.sample_rate, job.effects)
             return trimmed, measure, attempt, []
         # Leave some headroom for variation in the next synthesis.
         if measure.peak >= FULL_SCALE:
@@ -546,7 +599,11 @@ def build_tracks(
     rebuilt: list[str] = []
     for name, items in groups.items():
         gaps = [
-            pause_between(a.job.speaker, a.job.role, b.job.speaker, b.job.role, cfg.pauses)
+            (
+                a.job.pause_after
+                if a.job.pause_after is not None
+                else pause_between(a.job.speaker, a.job.role, b.job.speaker, b.job.role, cfg.pauses)
+            )
             for a, b in zip(items, items[1:], strict=False)
         ]
         # Audio content, timing and the text/role written to the timing JSON all feed the key,

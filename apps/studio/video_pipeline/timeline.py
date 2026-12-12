@@ -20,7 +20,7 @@ from video_pipeline.contract import TAG_RE, ConfigError
 from video_pipeline.file_hash import sha256_file
 
 Point = tuple[float, float, float]  # (z, cx, cy)
-SectionKind = Literal["intro", "page", "beat", "outro"]
+SectionKind = Literal["intro", "page", "beat", "outro", "cover_open", "logo_open", "credits"]
 
 CENTRE: Point = (1.0, 0.5, 0.5)
 # Part of every section, transition and final-video cache key: bump it when a code change alters
@@ -71,6 +71,12 @@ class AudioSettings:
     voice_gain_db: float = 6.0  # spec 012 FR-6: gain on the voice tracks before mixing
     ambience_fade: float = 1.5  # seconds, centred on the page change
     loop_crossfade: float = 1.0  # seconds, where a short sound repeats
+    music_gain_db: float = -18.0  # spec 034: music level in pauses/intro/outro (dB below voice ref)
+    music_duck_db: float = -10.0  # spec 034: additional dip on music while voices are speaking
+    music_fade: float = 2.5  # spec 034: crossfade seconds between music mood changes
+    duck_attack_s: float = 0.25  # spec 034: smooth ducking attack before/as speech starts
+    duck_release_s: float = 0.85  # spec 034: gentle bloom back up after speech pauses
+    ambience_duck_db: float = -4.0  # spec 034: subtle ambience dip while voices are speaking
 
 
 @dataclass(frozen=True)
@@ -948,12 +954,16 @@ def build_sections(
     cfg: RenderConfig,
     pictures: dict[str, str] | None = None,
     groundings: dict[str, dict] | None = None,
+    *,
+    cover_open_frames: int | None = None,
+    logo_open_frames: int | None = None,
+    credits_frames: int | None = None,
 ) -> list[Section]:
-    """Sections in order: intro, pages by page number, back-cover beat, outro.
+    """Sections in order.
 
-    `timings` maps track name (`intro`, `page-PP`, `outro`) to its timing JSON; `pictures` maps a
-    section name to its logical picture id (defaults: front cover, `page_PP`, back cover).
-    `groundings` maps `page-PP` to a current camera file (spec 025).
+    For `read_aloud` scripts: intro, pages by page number, back-cover beat, outro.
+    For `dramatized` scripts (spec 034): cover-open (book cover fading cleanly to page 1),
+    pages by page number, and scrolling movie credits + centered logo/website card.
     """
     chosen = default_pictures(script) | dict(pictures or {})
 
@@ -967,6 +977,44 @@ def build_sections(
 
     m = cfg.motion
     sections: list[Section] = []
+    if script.get("style") == "dramatized" and not script.get("intro", {}).get("lines"):
+        open_f = (
+            cover_open_frames
+            if cover_open_frames is not None
+            else (logo_open_frames if logo_open_frames is not None else round(3.0 * cfg.fps))
+        )
+        sections.append(
+            Section(
+                "cover-open",
+                "cover_open",
+                "cover_front",
+                open_f,
+                None,
+                [],
+                Camera("static", open_f, CENTRE, CENTRE),
+            )
+        )
+        for page in sorted(script["pages"], key=lambda p: int(p["page_number"])):
+            name = page_section_name(int(page["page_number"]))
+            sections.append(
+                page_section(
+                    page, timing(name), cfg, chosen[name], grounding=(groundings or {}).get(name)
+                )
+            )
+        cred_f = credits_frames if credits_frames is not None else round(14.0 * cfg.fps)
+        sections.append(
+            Section(
+                "credits",
+                "credits",
+                "credits",
+                cred_f,
+                None,
+                [],
+                Camera("static", cred_f, CENTRE, CENTRE),
+            )
+        )
+        return sections
+
     frames = frames_for("intro")
     sections.append(
         Section(

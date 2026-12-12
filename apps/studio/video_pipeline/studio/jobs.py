@@ -74,6 +74,7 @@ STAGE_MODULES = {
     "cut": "video_pipeline.depth_parallax",
     "depth": "video_pipeline.depth_parallax",
     "ground": "video_pipeline.ground_camera",
+    "sound": "video_pipeline.sound_direction",
     PREVIEW_STAGE: "video_pipeline.render_episode",
     PAINT_STAGE: "video_pipeline.illustrate",
     REPAINT_STAGE: "video_pipeline.illustrate",

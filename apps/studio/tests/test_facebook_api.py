@@ -314,3 +314,64 @@ def test_cli_publish_gates_confirmation_and_check(tmp_path, fb_dir, monkeypatch,
     assert facebook.main(["check", "--book", folder.slug, "--root", str(folder.root)]) == 0
     assert "not found on Facebook" in capsys.readouterr().out
     assert facebook.last_post(FacebookPaths(folder))["state"] == "not_found"
+
+
+def test_graph_facebook_uploads_unpublished_photos_and_creates_feed_post(tmp_path, monkeypatch):
+    calls: list[tuple[str, str, dict[str, str] | None, bytes | None]] = []
+
+    def fake_graph_request(method, url, *, headers=None, body=None, timeout=60):
+        calls.append((method, url, headers, body))
+        if url.endswith("/photos"):
+            return {"id": f"PHOTO_{len(calls)}"}
+        if url.endswith("/feed"):
+            return {"id": "PG1_FEED99"}
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(api, "_graph_request", fake_graph_request)
+    pic1 = tmp_path / "00_cover.jpg"
+    pic2 = tmp_path / "page_01.jpg"
+    pic1.write_bytes(b"jpg-1")
+    pic2.write_bytes(b"jpg-2")
+
+    client = api.GraphFacebook(api.PageCredentials(page_id="PG1", access_token="TOK"), "v21.0")
+    pid1 = client.upload_photo(pic1)
+    pid2 = client.upload_photo(pic2)
+    post_id = client.create_feed_post("Story time!", [pid1, pid2])
+
+    assert (pid1, pid2, post_id) == ("PHOTO_1", "PHOTO_2", "PG1_FEED99")
+    assert len(calls) == 3
+    # Photos are uploaded unpublished so they don't appear as standalone photo uploads
+    for method, url, _headers, body in calls[:2]:
+        assert method == "POST"
+        assert url == "https://graph.facebook.com/v21.0/PG1/photos"
+        assert b'name="published"\r\n\r\nfalse\r\n' in body
+    # Feed post attaches the uploaded photos and publishes to the Page feed
+    method, url, _headers, body = calls[2]
+    assert method == "POST"
+    assert url == "https://graph.facebook.com/v21.0/PG1/feed"
+    payload = json.loads(body.decode("utf-8"))
+    assert payload == {
+        "message": "Story time!",
+        "attached_media": [{"media_fbid": "PHOTO_1"}, {"media_fbid": "PHOTO_2"}],
+        "published": True,
+    }
+
+
+def test_graph_api_app_block_error_message_and_str(fb_dir, settings):
+    err = api.GraphAPIError(
+        status=400,
+        message="Cannot call API for app 123 on behalf of user 456",
+        code=200,
+    )
+    assert str(err) == "Cannot call API for app 123 on behalf of user 456"
+
+    translated = api._translate_graph_error(err)
+    assert isinstance(translated, api.PublishError)
+    assert "Meta for Developers" in str(translated)
+
+    write_client(fb_dir)
+    api._save_page_connection(fb_dir, PAGE_ONE, 100.0)
+    with pytest.raises(facebook.FacebookError, match="Cannot call API for app 123"):
+        api.verify_connection(
+            fb_dir, settings, client_factory=lambda creds, cfg: FakeFacebookClient(error=err)
+        )

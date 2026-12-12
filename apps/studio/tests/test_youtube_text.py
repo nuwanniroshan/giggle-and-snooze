@@ -59,6 +59,7 @@ def up_to_date(folder, root):
 def folder(tmp_path):
     folder = make_root(tmp_path)
     write_record(folder)
+    (folder.build_dir / "video" / f"{folder.slug}.mp4").write_bytes(b"\0" * 16)
     return folder
 
 
@@ -130,11 +131,18 @@ def test_force_keeps_bak(folder):
     assert json.loads(paths.text.read_text(encoding="utf-8"))["title"] == good_text()["title"]
 
 
-def test_refused_when_video_not_up_to_date(folder):
+def test_refused_when_video_not_rendered(folder):
+    (folder.build_dir / "video" / f"{folder.slug}.mp4").unlink()
     fake = FakeCodex([good_text()])
-    with pytest.raises(YouTubeError, match="out_of_date.*the pictures changed"):
-        write(folder, fake, check=lambda f, r: ("out_of_date", "the pictures changed"))
+    with pytest.raises(YouTubeError, match="no rendered video"):
+        write(folder, fake)
     assert fake.commands == []
+
+
+def test_allowed_when_video_rendered_even_if_out_of_date(folder):
+    fake = FakeCodex([good_text()])
+    outcome = write(folder, fake, check=lambda f, r: ("out_of_date", "the pictures changed"))
+    assert outcome.status == "written"
 
 
 def test_record_without_chapters_refused(folder):
@@ -206,9 +214,9 @@ def test_cli_text_exit_codes(folder, monkeypatch, capsys):
     assert youtube.main(argv) == 1  # exists, no --force
     assert "--force" in capsys.readouterr().err
 
-    monkeypatch.setattr(youtube, "_render_check", lambda f, r: ("not_rendered", ""))
+    (folder.build_dir / "video" / f"{folder.slug}.mp4").unlink()
     assert youtube.main([*argv, "--force"]) == 1
-    assert "not_rendered" in capsys.readouterr().err
+    assert "no rendered video" in capsys.readouterr().err
 
 
 @pytest.mark.codex

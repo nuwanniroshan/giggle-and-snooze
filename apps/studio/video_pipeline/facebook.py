@@ -1101,6 +1101,8 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--books-dir", type=Path, default=None)
     check.set_defaults(run=_cmd_check)
 
+    from video_pipeline import facebook_api as api
+
     args = parser.parse_args(argv)
     try:
         return args.run(args)
@@ -1109,6 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except (
         FacebookError,
+        api.FacebookError,
         pub.PublicationError,
         AgentUnavailable,
         LibraryError,

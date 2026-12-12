@@ -211,10 +211,10 @@ def chapters_from_record(record: dict, book: dict, settings: YouTubeSettings) ->
         if name == "back-cover":
             back_cover_start = start
             continue
-        if name == "intro":
+        if name in ("intro", "cover-open", "logo-open"):
             label = settings.chapter_labels["intro"]
-        elif name == "outro":
-            label = settings.chapter_labels["outro"]
+        elif name in ("outro", "credits"):
+            label = "Credits" if name == "credits" else settings.chapter_labels["outro"]
             if back_cover_start is not None:
                 start = back_cover_start
         elif match := _PAGE_SECTION.match(name):
@@ -551,11 +551,12 @@ def write_youtube_text(
     """Have Codex write the book's YouTube text, refusing drafts with every FR-3 problem and
     feeding them back, until one is saved or the attempts run out (nothing written then)."""
     root = Path(root)
-    state, reason = (check or _render_check)(folder, root)
-    if state != "up_to_date":
-        detail = f": {reason}" if reason else ""
+    video = _video_file(folder)
+    record_path = _video_record(folder)
+    record = _read_json(record_path)
+    if record is None or not video.is_file():
         raise YouTubeError(
-            f"the video is {state}{detail}; render it first (render_episode --book {folder.slug})"
+            f"no rendered video at {video}; render it first (render_episode --book {folder.slug})"
         )
     paths = YouTubePaths(folder)
     if paths.text.exists() and not force:
@@ -568,10 +569,6 @@ def write_youtube_text(
         book = json.loads(folder.book_json.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise YouTubeError(f"book data not found: {folder.book_json}") from None
-    record_path = _video_record(folder)
-    record = _read_json(record_path)
-    if record is None:
-        raise YouTubeError(f"no video record at {record_path}; render the video first")
     chapters = chapters_from_record(record, book, settings)
     duration = float(record.get("duration", 0.0))
 
@@ -703,17 +700,13 @@ def upload_book(
     credentials = api.load_credentials(secrets, settings)
 
     # 2. the video
-    state, reason = (check or _render_check)(folder, root)
-    if state != "up_to_date":
-        detail = f": {reason}" if reason else ""
-        raise YouTubeError(
-            f"the video is {state}{detail}; render it first (render_episode --book {folder.slug})"
-        )
     video = _video_file(folder)
     record_path = _video_record(folder)
     record = _read_json(record_path)
     if record is None or not video.is_file():
-        raise YouTubeError(f"no rendered video at {video}; render it first")
+        raise YouTubeError(
+            f"no rendered video at {video}; render it first (render_episode --book {folder.slug})"
+        )
 
     # 3. the text
     paths = YouTubePaths(folder)

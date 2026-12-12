@@ -55,7 +55,7 @@
     <a href="/books/{{ book.slug }}/facebook" aria-label="Facebook" title="{{ 'Facebook' if is_video_done else 'Facebook · Complete video first' }}" class="{% if here == 'facebook' %}active{% elif not is_video_done %}is-locked{% endif %}"{% if here == 'facebook' %} aria-current="page"{% endif %}>{{ studio_icon('facebook') }}</a>
     <a href="/books/{{ book.slug }}/editions" aria-label="Book production" title="{{ 'Book production & editions' if is_video_done else 'Book production · Complete video first' }}" class="{% if here == 'editions' %}active{% elif not is_video_done %}is-locked{% endif %}"{% if here == 'editions' %} aria-current="page"{% endif %}>{{ studio_icon('book_editions') }}</a>
     <span class="rail-divider" aria-hidden="true"></span>
-    <a href="/books/{{ book.slug }}#characters" aria-label="Cast and characters" title="Cast &amp; characters">{{ studio_icon('people') }}</a>
+    <a href="/books/{{ book.slug }}/voices" aria-label="Voice settings" title="Voice settings &amp; effects" class="{% if here == 'voices' %}active{% endif %}"{% if here == 'voices' %} aria-current="page"{% endif %}>{{ studio_icon('people') }}</a>
     <a href="/books/new" aria-label="Add a book" title="Add a book">{{ studio_icon('plus') }}</a>
     <span class="rail-grow"></span>
     <a href="/settings?tab=channels" data-open-settings="channels" aria-label="Channels" title="Channels">{{ studio_icon('channels') }}</a>
@@ -65,7 +65,7 @@
   <section class="studio-workspace">
     <header class="workspace-head">
       <div class="workspace-head-title">
-        <h1>{% if here == 'book' %}Story{% elif here == 'script' %}Script{% elif here == 'audio' %}Voices{% elif here == 'animation' and row is defined %}Animation · Page {{ row.page_number }}{% elif here == 'animation' %}Animation{% elif here == 'video' %}Video{% elif here == 'youtube' %}YouTube{% elif here == 'facebook' %}Facebook{% elif here == 'editions' %}Book editions{% else %}{{ here|capitalize }}{% endif %}</h1>
+        <h1>{% if here == 'book' %}Story{% elif here == 'script' %}Script{% elif here == 'voices' %}Voice settings{% elif here == 'audio' %}Voices{% elif here == 'animation' and row is defined %}Animation · Page {{ row.page_number }}{% elif here == 'animation' %}Animation{% elif here == 'video' %}Video{% elif here == 'youtube' %}YouTube{% elif here == 'facebook' %}Facebook{% elif here == 'editions' %}Book editions{% else %}{{ here|capitalize }}{% endif %}</h1>
         {% block stage_meta %}{% endblock %}
       </div>
       <div class="workspace-head-actions">{% block stage_actions %}{% endblock %}</div>
@@ -119,6 +119,16 @@
         <h3>Status</h3>
         <div class="inspector-property"><span>Pages</span><strong>{{ script.pages|length }}</strong></div>
         <div class="inspector-property"><span>Review</span><strong class="status-{{ 'done' if script.reviewed else 'attention' }}">{{ 'reviewed' if script.reviewed else 'needs review' }}</strong></div>
+      </section>
+      {% endif %}
+      {% elif here == 'voices' %}
+      <h2>Voice settings</h2>
+      <p class="inspector-muted">Assign Kokoro voices, pacing, and stackable audio effects (Echo, Robotic, Reverb, etc.) for Narrator and each character.</p>
+      {% if voice_studio is defined and voice_studio.characters %}
+      <section class="inspector-section">
+        <h3>Cast</h3>
+        <div class="inspector-property"><span>Characters</span><strong>{{ voice_studio.characters|length }}</strong></div>
+        <div class="inspector-property"><span>Available FX</span><strong>{{ voice_studio.effects|length }}</strong></div>
       </section>
       {% endif %}
       {% elif here == 'audio' %}

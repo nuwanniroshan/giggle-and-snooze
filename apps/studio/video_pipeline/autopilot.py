@@ -74,6 +74,7 @@ STEP_LABELS = {
     "voices": sb.STAGE_LABELS["voices"],
     "approve": "automatic audio approval",
     "ground": "narration and Q&A camera focus",
+    "sound": "music and sound direction",
     "render": sb.STAGE_LABELS["render"],
     "build": sb.STAGE_LABELS[sb.BUILD_STAGE],
 }
@@ -258,6 +259,23 @@ def _needs_ground(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     return None
 
 
+def _needs_sound(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.file_hash import script_sha256
+
+    folder = sb.folder_of(paths, book)
+    if not folder.script_path.is_file():
+        return "episode script missing"
+    if not folder.sound_plan_path.is_file():
+        return "sound direction not generated yet"
+    try:
+        data = json.loads(folder.sound_plan_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "sound plan unreadable"
+    if data.get("script_sha256") != script_sha256(folder.script_path):
+        return "sound direction is out of date for the current script"
+    return None
+
+
 def _needs_render(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     state = video_state(paths, book)
     return None if state["state"] == "done" else (state.get("detail") or "not rendered")
@@ -287,6 +305,7 @@ STEPS = (
     Step("voices", _needs_voices, stage="voices"),
     Step("approve", _needs_approve, mark=lambda p, b: approve_audio(p, b)),
     Step("ground", _needs_ground, stage="ground"),
+    Step("sound", _needs_sound, stage="sound"),
     Step("render", _needs_render, stage="render"),
     Step("build", _needs_build, stage=sb.BUILD_STAGE),
 )

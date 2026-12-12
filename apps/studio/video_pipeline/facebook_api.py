@@ -126,6 +126,9 @@ class GraphAPIError(Exception):
     code: int | None = None
     subcode: int | None = None
 
+    def __str__(self) -> str:
+        return self.message
+
 
 # --- secrets folder -------------------------------------------------------------------------
 
@@ -509,7 +512,9 @@ def verify_connection(
             raise ReconnectNeeded(
                 "Reconnect needed: Facebook no longer accepts this connection"
             ) from None
-        raise FacebookError(f"Could not verify the Facebook Page (HTTP {exc.status})") from None
+        raise FacebookError(
+            f"Could not verify the Facebook Page (HTTP {exc.status}: {exc.message})"
+        ) from None
     except _TRANSPORT_ERRORS:
         raise FacebookError("Could not reach Facebook to check the connection") from None
     if page is None:
@@ -651,6 +656,18 @@ def _translate_graph_error(exc: GraphAPIError) -> FacebookError:
         return ReconnectNeeded("Reconnect needed: Facebook no longer accepts this connection")
     if exc.code in _RATE_LIMIT_CODES or exc.status == 429:
         return RateLimitExceeded()
+    msg_lower = exc.message.lower()
+    if exc.code == 200 and (
+        exc.subcode == 5258005
+        or "cannot call api for app" in msg_lower
+        or "api access blocked" in msg_lower
+    ):
+        return PublishError(
+            f"Facebook refused the post: {exc.message} "
+            "(Meta has restricted API access for this App or developer account — check "
+            "Meta for Developers for account verification checkpoints, App Mode/Roles, "
+            "or alerts, then reconnect if needed)"
+        )
     return PublishError(f"Facebook refused the post: {exc.message}")
 
 

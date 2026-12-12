@@ -21,7 +21,14 @@ from video_pipeline.agents import (
     run_codex,
 )
 from video_pipeline.blueprint import BlueprintError, blueprint_sha256, record_use
-from video_pipeline.contract import ConfigError, validate_script
+from video_pipeline.contract import (
+    BOOK_STYLES,
+    DRAMATIZED_STYLE,
+    ConfigError,
+    load_voice_actors,
+    validate_script,
+)
+from video_pipeline.dramatize import direct_dramatized_script
 from video_pipeline.episode import BookError
 from video_pipeline.episode_tools import (
     DEFAULT_SEED,
@@ -139,6 +146,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT, help="project root")
     parser.add_argument("--books-dir", type=Path, default=None, help="books library folder")
     parser.add_argument("--provider", choices=PROVIDERS, default="codex")
+    parser.add_argument(
+        "--style",
+        choices=BOOK_STYLES,
+        default=None,
+        help="override the book's metadata.book_style (read_aloud or dramatized)",
+    )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--force", action="store_true", help="overwrite an existing script")
     parser.add_argument("--model", default=None, help="override the provider's model")
@@ -160,7 +173,28 @@ def main(argv: list[str] | None = None) -> int:
             print(f"note: {note}")
         if not tools.terms:
             print("warning: the disallowed-terms list is empty; no terms will be checked")
-        if args.provider == "gemini-api":
+        style = args.style or tools.book.get("metadata", {}).get("book_style", "read_aloud")
+        if style == DRAMATIZED_STYLE:
+            voice_actors = load_voice_actors(args.root / "config" / "voice_actors.json")
+            script = direct_dramatized_script(
+                folder,
+                tools.book,
+                voice_actors,
+                root=args.root,
+                terms=tools.terms,
+                feelings=tools.feeling_names or ("neutral", "excited", "happy", "curious", "surprised", "calm", "sleepy", "whisper"),
+            )
+            errors = validate_script(
+                script,
+                tools.book,
+                tools.terms,
+                _allowed_ambience(tools),
+                tools.feeling_names,
+            )
+            if errors:
+                raise GenerationFailed("dramatized script failed validation", errors)
+            write_atomic(tools.out, script)
+        elif args.provider == "gemini-api":
             model = args.model or CLOUD_MODEL
             script = generate_episode_script(
                 tools, lambda prompt, seed: generate_cloud(prompt, seed, model)

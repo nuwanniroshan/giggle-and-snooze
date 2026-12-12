@@ -17,8 +17,8 @@ from pathlib import Path
 
 MAX_ENTRIES = 4096
 # Per-block script keys that never change the voices, so never the approval or review mark:
-# spec 007 ambience lists and the spec 010 page animation override.
-EXCLUDED_BLOCK_KEYS = ("ambience", "animation")
+# spec 007 ambience lists, spec 010 page animation overrides, and spec 034 music / sfx_cues.
+EXCLUDED_BLOCK_KEYS = ("ambience", "animation", "music", "sfx_cues")
 _cache: dict[tuple[str, int, int, int], str] = {}
 _lock = threading.Lock()
 

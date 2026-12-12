@@ -149,9 +149,16 @@ def test_upload_refused_when_reconnect_needed(folder, monkeypatch):
     assert client.bodies == [] and uploads(folder) == []
 
 
-def test_upload_refused_when_video_out_of_date_with_reason(folder):
-    with pytest.raises(YouTubeError, match="out_of_date: page 3 picture changed; render it first"):
-        upload(folder, check=stale)
+def test_upload_refused_when_video_not_rendered(folder):
+    (folder.build_dir / "video" / f"{folder.slug}.mp4").unlink()
+    with pytest.raises(YouTubeError, match="no rendered video"):
+        upload(folder)
+
+
+def test_upload_allowed_when_video_rendered_even_if_out_of_date(folder):
+    entry, client, _lines, _prompts = upload(folder, check=stale)
+    assert entry["video_id"] == "VID123"
+    assert len(client.bodies) == 1
 
 
 def test_upload_refused_without_text(folder):

@@ -64,6 +64,9 @@ def pitch_shift(
 ) -> np.ndarray:
     if semitones == 0 and speed == 1 and gain_db == 0:
         return audio
+    if semitones == 0 and speed == 1:
+        gain = float(10.0 ** (gain_db / 20.0))
+        return np.clip(audio.astype(np.float32) * gain, -1.0, 1.0)
     command = [
         "ffmpeg",
         "-hide_banner",

@@ -114,6 +114,7 @@ STAGE_LABELS = {
     "plan": "motion planning",
     "cut": "layer cutting",
     "ground": "camera grounding",
+    "sound": "sound direction",
     "preview": "page preview",
     PAINT_STAGE: "picture painting",
     REPAINT_STAGE: "picture repaint",
@@ -142,8 +143,8 @@ AUTOPILOT_STEP_STATUS = {
     "render": "video",
     "build": "editions",
 }
-# Spec 009: run as studio jobs, but outside the script → voices → render flow.
-ANIMATION_STAGES = ("plan", "cut", "ground")
+# Spec 009 / 034: run as studio jobs, but outside the script → voices → render flow.
+ANIMATION_STAGES = ("plan", "cut", "ground", "sound")
 # Spec 010: one story page rendered with its voice; started per page, not from the stage buttons.
 PREVIEW_STAGE = "preview"
 NO_CUT = "—"
@@ -331,6 +332,291 @@ def character_sheet(paths: StudioPaths, book: Book) -> list[dict]:
     except (OSError, ValueError):
         return []
     return sheet(data) if isinstance(data, dict) else []
+
+
+VOICE_LABELS: dict[str, str] = {
+    "af_heart": "Heart (Warm Female)",
+    "af_bella": "Bella (Bright Female)",
+    "af_nicole": "Nicole (Gentle Female)",
+    "af_sarah": "Sarah (Soft Female)",
+    "af_sky": "Sky (Light Female)",
+    "am_michael": "Michael (Warm Male)",
+    "am_adam": "Adam (Deep Male)",
+    "am_fenrir": "Fenrir (Rumbling Male)",
+    "kid_leo": "Leo (Young Boy Blend)",
+    "kid_mia": "Mia (Young Girl Blend)",
+}
+
+
+def _sample_line_for(name: str, book_data: dict) -> str:
+    """Pick a short representative sample line for auditioning a character's voice."""
+    if name.lower() == "narrator":
+        pages = book_data.get("pages")
+        if isinstance(pages, list) and pages:
+            first = str(pages[0].get("text", "")).strip()
+            if first:
+                # Take the first sentence up to ~120 chars
+                sent = first.split(".")[0].strip()
+                if sent:
+                    return (sent[:120] + ".") if not sent.endswith((".", "!", "?")) else sent[:120]
+        return "Once upon a cozy evening, a gentle mystery was about to begin."
+    low_name = name.split()[0].lower()
+    for page in book_data.get("pages") or []:
+        text = str(page.get("text", ""))
+        if low_name in text.lower():
+            import re
+
+            for m in re.finditer(r'[“"]([^”"]{8,140})[”"]', text):
+                window = text[max(0, m.start() - 60) : min(len(text), m.end() + 60)].lower()
+                if low_name in window:
+                    return m.group(1).strip()
+    return f"Hello! I'm {name}, and I'm ready for our adventure!"
+
+
+def character_voices_view(paths: StudioPaths, book: Book) -> dict:
+    """Build the Characters & Voices editor model for the Story page."""
+    from video_pipeline.contract import load_voice_actors
+    from video_pipeline.dramatize import cast_book_characters
+    from video_pipeline.voice_fx import EFFECT_SPECS, normalize_effects
+
+    empty = {"characters": [], "actors": [], "voices": [], "effects": [], "error": None}
+    try:
+        book_data = json.loads(book.book_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(book_data, dict):
+        return empty
+
+    config_dir = Path(paths.root) / "config"
+    try:
+        voice_actors = load_voice_actors(config_dir / "voice_actors.json")
+        vcfg = sv.load_voice_config(config_dir / "voices.json")
+    except ConfigError as exc:
+        return {**empty, "error": str(exc)}
+
+    cast, char_to_speaker = cast_book_characters(book_data, voice_actors)
+    looks_by_name = {
+        str(c.get("name", "")).strip().lower(): str(c.get("look", "")).strip()
+        for c in sheet(book_data)
+    }
+
+    # Overlay live cast from episode_script.json if present and no explicit override in book.json yet
+    saved_overrides = book_data.get("metadata", {}).get("character_voices")
+    if not isinstance(saved_overrides, dict):
+        saved_overrides = {}
+    saved_lower = {str(k).strip().lower(): v for k, v in saved_overrides.items() if isinstance(v, dict)}
+
+    script_cast_by_name: dict[str, dict] = {}
+    sp = script_path(paths, book)
+    if sp.is_file():
+        try:
+            script_data = json.loads(sp.read_text(encoding="utf-8"))
+            for role_key, member in (script_data.get("cast") or {}).items():
+                if isinstance(member, dict):
+                    key_name = "narrator" if role_key == "storyteller" else str(member.get("name", "")).strip().lower()
+                    if key_name:
+                        script_cast_by_name[key_name] = member
+        except (OSError, ValueError):
+            pass
+
+    def _row(name: str, look: str, base_member: dict, *, is_narrator: bool = False) -> dict:
+        low = name.lower()
+        source = dict(base_member)
+        if low not in saved_lower and low in script_cast_by_name:
+            source.update(script_cast_by_name[low])
+        actor_key = str(source.get("actor_key") or ("storyteller" if is_narrator else "")).strip()
+        if not actor_key:
+            for k, v in voice_actors.items():
+                if v.get("voice") == source.get("voice") and (k == "storyteller") == is_narrator:
+                    actor_key = k
+                    break
+        try:
+            fx = list(normalize_effects(source.get("effects")))
+        except ValueError:
+            fx = []
+        return {
+            "name": name,
+            "look": look,
+            "is_narrator": is_narrator,
+            "actor_key": actor_key,
+            "actor": str(source.get("actor") or ""),
+            "voice": str(source.get("voice") or "af_heart"),
+            "voice_label": VOICE_LABELS.get(
+                str(source.get("voice") or "af_heart"), str(source.get("voice") or "")
+            ),
+            "speed": round(float(source.get("speed", 0.94)), 2),
+            "pitch_semitones": round(float(source.get("pitch_semitones", 0.0)), 1),
+            "sentence_pause": round(float(source.get("sentence_pause", 0.35)), 2),
+            "clause_pause": round(float(source.get("clause_pause", 0.15)), 2),
+            "effects": fx,
+            "sample_line": _sample_line_for(name, book_data),
+        }
+
+    rows: list[dict] = [
+        _row(
+            "Narrator",
+            "Story narrator between character dialogue",
+            cast.get("storyteller", voice_actors["storyteller"]),
+            is_narrator=True,
+        )
+    ]
+    seen_names = {"narrator"}
+    for item in sheet(book_data):
+        cname = str(item.get("name", "")).strip()
+        if not cname or cname.lower() in seen_names:
+            continue
+        seen_names.add(cname.lower())
+        speaker_key = char_to_speaker.get(cname)
+        member = cast.get(speaker_key, {}) if speaker_key else {}
+        rows.append(_row(cname, str(item.get("look", "")).strip(), member))
+    for cname, speaker_key in char_to_speaker.items():
+        if cname.lower() in seen_names:
+            continue
+        seen_names.add(cname.lower())
+        rows.append(_row(cname, looks_by_name.get(cname.lower(), ""), cast.get(speaker_key, {})))
+
+    actors_list = [
+        {
+            "key": k,
+            "actor": str(v.get("actor", k)),
+            "label": f"{v.get('actor', k)} — {v.get('name', k)}",
+            "voice": str(v.get("voice", "af_heart")),
+            "speed": round(float(v.get("speed", 0.94)), 2),
+            "pitch_semitones": round(float(v.get("pitch_semitones", 0.0)), 1),
+            "sentence_pause": round(float(v.get("sentence_pause", 0.35)), 2),
+            "clause_pause": round(float(v.get("clause_pause", 0.15)), 2),
+            "description": str(v.get("description", "")),
+        }
+        for k, v in voice_actors.items()
+    ]
+    voices_list = [
+        {"id": vid, "label": VOICE_LABELS.get(vid, vid)} for vid in vcfg.supported_voices
+    ]
+    effects_list = [
+        {"id": s.id, "label": s.label, "description": s.description} for s in EFFECT_SPECS
+    ]
+    return {
+        "characters": rows,
+        "actors": actors_list,
+        "voices": voices_list,
+        "effects": effects_list,
+        "error": None,
+    }
+
+
+def save_character_voices(
+    paths: StudioPaths, book: Book, updates: dict[str, dict]
+) -> list[str]:
+    """Validate and persist character voice settings to `book.json` and sync `episode_script.json`."""
+    from video_pipeline.contract import load_voice_actors
+    from video_pipeline.voice_fx import normalize_effects
+
+    config_dir = Path(paths.root) / "config"
+    try:
+        voice_actors = load_voice_actors(config_dir / "voice_actors.json")
+        vcfg = sv.load_voice_config(config_dir / "voices.json")
+        book_data = json.loads(book.book_path.read_text(encoding="utf-8"))
+    except (ConfigError, OSError, ValueError) as exc:
+        return [str(exc)]
+    if not isinstance(book_data, dict):
+        return ["book.json must be a JSON object"]
+
+    supported = set(vcfg.supported_voices)
+    cleaned: dict[str, dict] = {}
+    errors: list[str] = []
+
+    for raw_name, cfg_in in updates.items():
+        name = str(raw_name).strip()
+        if not name or not isinstance(cfg_in, dict):
+            continue
+        voice = str(cfg_in.get("voice", "")).strip()
+        if voice not in supported:
+            errors.append(f"{name}: unsupported voice {voice!r}")
+            continue
+        actor_key = str(cfg_in.get("actor_key", "")).strip()
+        if actor_key and actor_key not in voice_actors:
+            errors.append(f"{name}: unknown voice actor preset {actor_key!r}")
+            continue
+        try:
+            speed = round(float(cfg_in.get("speed", 0.94)), 2)
+            pitch = round(float(cfg_in.get("pitch_semitones", 0.0)), 1)
+            sent_p = round(float(cfg_in.get("sentence_pause", 0.35)), 2)
+            clause_p = round(float(cfg_in.get("clause_pause", 0.15)), 2)
+        except (TypeError, ValueError):
+            errors.append(f"{name}: speed, pitch, and pauses must be numbers")
+            continue
+        if not (0.70 <= speed <= 1.35):
+            errors.append(f"{name}: speed must be between 0.70 and 1.35")
+        if not (-3.0 <= pitch <= 3.0):
+            errors.append(f"{name}: pitch must be between -3.0 and +3.0 semitones")
+        if not (0.10 <= sent_p <= 0.80):
+            errors.append(f"{name}: sentence pause must be between 0.10 and 0.80 s")
+        if not (0.05 <= clause_p <= 0.45):
+            errors.append(f"{name}: clause pause must be between 0.05 and 0.45 s")
+        try:
+            effects = list(normalize_effects(cfg_in.get("effects")))
+        except ValueError as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+        entry: dict = {
+            "voice": voice,
+            "speed": speed,
+            "pitch_semitones": pitch,
+            "sentence_pause": sent_p,
+            "clause_pause": clause_p,
+            "effects": effects,
+        }
+        if actor_key:
+            entry["actor_key"] = actor_key
+            entry["actor"] = str(voice_actors[actor_key].get("actor", actor_key))
+        cleaned[name] = entry
+
+    if errors:
+        return errors
+
+    metadata = book_data.setdefault("metadata", {})
+    if not isinstance(metadata, dict):
+        return ["book.json metadata must be a JSON object"]
+    existing = metadata.get("character_voices")
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    merged.update(cleaned)
+    metadata["character_voices"] = merged
+    write_atomic(book.book_path, book_data)
+
+    # Also sync to episode_script.json if it already exists so re-synthesizing uses the new voices
+    sp = script_path(paths, book)
+    if sp.is_file():
+        try:
+            script_data = json.loads(sp.read_text(encoding="utf-8"))
+            cast = script_data.get("cast")
+            if isinstance(cast, dict):
+                by_lower = {k.lower(): v for k, v in cleaned.items()}
+                changed = False
+                for role_key, member in cast.items():
+                    if not isinstance(member, dict):
+                        continue
+                    lookup = "narrator" if role_key == "storyteller" else str(member.get("name", "")).strip().lower()
+                    ov = by_lower.get(lookup)
+                    if ov:
+                        member["voice"] = ov["voice"]
+                        member["speed"] = ov["speed"]
+                        member["pitch_semitones"] = ov["pitch_semitones"]
+                        member["sentence_pause"] = ov["sentence_pause"]
+                        member["clause_pause"] = ov["clause_pause"]
+                        if ov.get("effects"):
+                            member["effects"] = list(ov["effects"])
+                        else:
+                            member.pop("effects", None)
+                        if ov.get("actor"):
+                            member["actor"] = ov["actor"]
+                        if ov.get("actor_key"):
+                            member["actor_key"] = ov["actor_key"]
+                        changed = True
+                if changed:
+                    write_atomic(sp, script_data)
+        except (OSError, ValueError):
+            pass
+    return []
 
 
 def blueprint_status(paths: StudioPaths, book: Book) -> dict:
@@ -1373,9 +1659,9 @@ def youtube_panel(
     if book.error:
         reason = f"the book data has a problem: {book.error}"
         return {**panel, "write_disabled": reason, "upload_disabled": reason}
-    state, why = video_result if video_result is not None else video_check(paths, book)
-    video_reason = None if state == "up_to_date" else _video_refusal(state, why)
-    ypaths = yt.YouTubePaths(folder_of(paths, book))
+    folder = folder_of(paths, book)
+    video = folder.build_dir / "video" / f"{book.slug}.mp4"
+    ypaths = yt.YouTubePaths(folder)
     try:
         inputs = _youtube_inputs(paths, book)
         text = yt.read_text(ypaths.text)
@@ -1383,6 +1669,9 @@ def youtube_panel(
     except (yt.YouTubeError, ConfigError, BookError) as exc:
         reason = f"the YouTube files cannot be read: {exc}"
         return {**panel, "error": str(exc), "write_disabled": reason, "upload_disabled": reason}
+    video_reason = (
+        None if video.is_file() and inputs.record is not None else _VIDEO_WORDS["not_rendered"]
+    )
     panel.update(
         text=text,
         uploads_count=len(uploads),
@@ -1403,7 +1692,6 @@ def youtube_panel(
         panel["upload_disabled"] = "Write YouTube text first"
     elif panel["text_problems"]:
         panel["upload_disabled"] = "Fix the YouTube text first"
-    video = folder_of(paths, book).build_dir / "video" / f"{book.slug}.mp4"
     if channel is not None and text is not None and video.is_file():
         try:
             category = yt.category_for(inputs.book, text, inputs.settings)

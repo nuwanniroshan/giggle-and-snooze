@@ -219,6 +219,14 @@
       "kind": "sfx",
       "seconds": 0.9,
       "license": "Pixabay Content License: https://pixabay.com/service/license-summary/"
+    },
+    "credits_theme": {
+      "file": "credits_theme.mp3",
+      "title": "Happy Lullaby (Giggle & Snooze End Credits Theme)",
+      "author": "Bonsaiheldin",
+      "url": "https://opengameart.org/content/happy-lullaby-song17",
+      "kind": "music",
+      "seconds": 39.5
     }
   }
 }

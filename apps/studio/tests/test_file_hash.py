@@ -173,7 +173,7 @@ def test_a_script_saved_without_a_trailing_newline_also_ignores_ambience(tmp_pat
 
 
 def test_excluded_block_keys():
-    assert fh.EXCLUDED_BLOCK_KEYS == ("ambience", "animation")
+    assert fh.EXCLUDED_BLOCK_KEYS == ("ambience", "animation", "music", "sfx_cues")
 
 
 @pytest.mark.parametrize("value", [False, 1.5, 0.25])
