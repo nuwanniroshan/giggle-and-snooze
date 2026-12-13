@@ -66,7 +66,9 @@ STEP_LABELS = {
     "book": "book check",
     "story": "blueprint design and story writing",
     "create": "book creation",
+    "trailer": "trailer frame capture",
     "paint": sb.STAGE_LABELS[sb.PAINT_STAGE],
+    "clips": "cover title video clip",
     "plan": sb.STAGE_LABELS["plan"],
     "cut": sb.STAGE_LABELS["cut"],
     "script": sb.STAGE_LABELS["script"],
@@ -74,6 +76,7 @@ STEP_LABELS = {
     "voices": sb.STAGE_LABELS["voices"],
     "approve": "automatic audio approval",
     "ground": "narration and Q&A camera focus",
+    "sound": "music and sound direction",
     "render": sb.STAGE_LABELS["render"],
     "build": sb.STAGE_LABELS[sb.BUILD_STAGE],
 }
@@ -176,6 +179,19 @@ def _pages(numbers: list[int]) -> str:
     return ", ".join(str(n) for n in numbers)
 
 
+def _needs_trailer(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.trailer_capture import needs_trailer_capture
+
+    folder = sb.folder_of(paths, book)
+    try:
+        book_data = load_book(book.book_path)
+    except BookError:
+        return None
+    if needs_trailer_capture(folder, book_data):
+        return "trailer keyframes not captured yet"
+    return None
+
+
 def _needs_paint(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     state = pictures_state(paths, book)
     if state["missing"]:
@@ -186,6 +202,19 @@ def _needs_paint(paths: sb.StudioPaths, book: sb.Book) -> str | None:
             "Use Repaint all on the book page (or run python -m video_pipeline.illustrate "
             f"--book {book.slug} --force), then run autopilot again"
         )
+    return None
+
+
+def _needs_clips(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.video_clips import needs_video_clips
+
+    folder = sb.folder_of(paths, book)
+    try:
+        book_data = load_book(book.book_path)
+    except BookError:
+        return None
+    if needs_video_clips(folder, book_data):
+        return "cover title video clip not generated yet"
     return None
 
 
@@ -258,6 +287,23 @@ def _needs_ground(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     return None
 
 
+def _needs_sound(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.file_hash import script_sha256
+
+    folder = sb.folder_of(paths, book)
+    if not folder.script_path.is_file():
+        return "episode script missing"
+    if not folder.sound_plan_path.is_file():
+        return "sound direction not generated yet"
+    try:
+        data = json.loads(folder.sound_plan_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "sound plan unreadable"
+    if data.get("script_sha256") != script_sha256(folder.script_path):
+        return "sound direction is out of date for the current script"
+    return None
+
+
 def _needs_render(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     state = video_state(paths, book)
     return None if state["state"] == "done" else (state.get("detail") or "not rendered")
@@ -279,7 +325,9 @@ class Step:
 
 
 STEPS = (
+    Step("trailer", _needs_trailer, stage="trailer"),
     Step("paint", _needs_paint, stage=sb.PAINT_STAGE),
+    Step("clips", _needs_clips, stage="clips"),
     Step("plan", _needs_plan, stage="plan"),
     Step("cut", _needs_cut, stage="cut"),
     Step("script", _needs_script, stage="script"),
@@ -287,6 +335,7 @@ STEPS = (
     Step("voices", _needs_voices, stage="voices"),
     Step("approve", _needs_approve, mark=lambda p, b: approve_audio(p, b)),
     Step("ground", _needs_ground, stage="ground"),
+    Step("sound", _needs_sound, stage="sound"),
     Step("render", _needs_render, stage="render"),
     Step("build", _needs_build, stage=sb.BUILD_STAGE),
 )
@@ -473,7 +522,8 @@ def _run_steps(
         except Blocked as exc:
             return record.fail(step.name, str(exc))
         if why is None:
-            record.step(step.name, "skipped")
+            if step.name not in ("trailer", "clips"):
+                record.step(step.name, "skipped")
             continue
         print(f"== autopilot: {step.name} ==  ({why})", flush=True)
         record.save(stage=step.name, reason=None)

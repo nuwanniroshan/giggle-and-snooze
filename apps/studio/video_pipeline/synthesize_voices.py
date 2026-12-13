@@ -50,13 +50,18 @@ from video_pipeline.episode_tools import write_atomic
 from video_pipeline.file_hash import script_sha256, sha256_file
 from video_pipeline.library import PROJECT_ROOT, LibraryError, book_folder
 from video_pipeline.tts import (
+    VALID_TTS_ENGINES,
+    GeminiVoice,
     KokoroVoice,
     ModelSettings,
+    OpenAIVoice,
     PitchShiftError,
     VoiceUnavailable,
     download_model,
     pitch_shift,
+    resolve_tts_engine,
 )
+from video_pipeline.voice_fx import apply_voice_effects, normalize_effects
 
 VOICE_CONFIG_KEYS = (
     "model",
@@ -125,7 +130,8 @@ def load_pronunciations(book: dict, book_path: Path) -> dict[str, str]:
     return prons
 
 
-MAX_PAUSE_INSIDE_LINE = 0.6  # seconds; longer stalls inside a line are cut down to this
+MAX_PAUSE_INSIDE_LINE = 0.85  # seconds; longer stalls inside a line are cut down to this
+MIN_DRAMATIZED_PAUSE_AFTER = 0.42  # seconds; prevents lines from colliding back-to-back
 
 
 def spoken_text(text: str, prons: dict[str, str]) -> str:
@@ -146,8 +152,13 @@ def clip_key(
     tts_speed: float = 1.0,
     sentence_pause: float = 0.25,
     clause_pause: float = 0.1,
+    effects: tuple[str, ...] = (),
+    *,
+    engine: str = "kokoro",
+    cloud_voice: str = "",
+    age: int | str | None = None,
 ) -> str:
-    """Clip identity includes voice, role delivery and optional emotion delivery."""
+    """Clip identity includes voice, engine, role delivery, optional emotion delivery, and effects."""
     # model.seed is deliberately left out: a seed change must not discard passing clips.
     identity: dict = {
         "text": spoken,
@@ -160,6 +171,14 @@ def clip_key(
         "revision": cfg.model.revision,
         "sample_rate": cfg.sample_rate,
     }
+    if engine and engine != "kokoro":
+        identity["engine"] = engine
+        if cloud_voice:
+            identity["cloud_voice"] = cloud_voice
+        if age is not None and age != "":
+            identity["age"] = age
+    if effects:
+        identity["effects"] = list(effects)
     if delivery is not None and not delivery.is_neutral:
         identity["delivery"] = {
             "emotion": emotion,
@@ -188,6 +207,15 @@ class LineJob:
     tts_speed: float = 1.0
     sentence_pause: float = 0.25
     clause_pause: float = 0.1
+    pause_after: float | None = None
+    effects: tuple[str, ...] = ()
+    engine: str = "kokoro"
+    actor_key: str = ""
+    cloud_voice: str = ""
+    speaker_name: str = ""
+    role_description: str = ""
+    age: int | str | None = None
+    behavior: str = ""
 
 
 def plan_jobs(
@@ -195,6 +223,8 @@ def plan_jobs(
     cfg: VoiceConfig,
     prons: dict[str, str],
     emotions: EmotionSettings | None = None,
+    *,
+    engine: str = "kokoro",
 ) -> list[LineJob]:
     """One job per line. With `emotions` each line's feeling shapes its delivery (spec 017);
     without them every line is spoken neutral."""
@@ -204,7 +234,9 @@ def plan_jobs(
         for role, member in script["cast"].items()
     }
     blends = cfg.raw.get("voice_blends", {})
-    for role in SPEAKERS:
+    is_dramatized = script.get("style") == "dramatized"
+    roles_to_check = list(cast) if is_dramatized else list(SPEAKERS)
+    for role in roles_to_check:
         voice = cast.get(role, {}).get("voice")
         if voice not in cfg.supported_voices:
             raise ConfigError(
@@ -216,25 +248,30 @@ def plan_jobs(
                 raise ConfigError(
                     f"voice blend {voice!r}: component {part!r} is not a supported voice"
                 )
-    seen: dict[str, str] = {}
-    for role in SPEAKERS:
-        voice = cast[role]["voice"]
-        if voice in seen:
-            raise ConfigError(
-                f"cast roles {seen[voice]!r} and {role!r} share the voice {voice!r}; "
-                "each role needs its own voice (AC-2.4)"
-            )
-        seen[voice] = role
+    if not is_dramatized:
+        seen: dict[str, str] = {}
+        for role in SPEAKERS:
+            voice = cast[role]["voice"]
+            if voice in seen:
+                raise ConfigError(
+                    f"cast roles {seen[voice]!r} and {role!r} share the voice {voice!r}; "
+                    "each role needs its own voice (AC-2.4)"
+                )
+            seen[voice] = role
     jobs: list[LineJob] = []
 
     def add(line_id: str, track: str, line: dict) -> None:
         speaker = line["speaker"]
-        voice = cast[speaker]["voice"]
-        semitones = cfg.pitch_semitones.get(speaker, 0.0)
-        role_delivery = cfg.raw.get("role_delivery", {}).get(speaker, {})
-        tts_speed = float(role_delivery.get("speed", 1.0))
-        sentence_pause = float(role_delivery.get("sentence_pause", 0.25))
-        clause_pause = float(role_delivery.get("clause_pause", 0.1))
+        member = cast[speaker]
+        voice = member["voice"]
+        default_pitch = cfg.pitch_semitones.get(speaker, 0.0)
+        semitones = float(member.get("pitch_semitones", default_pitch))
+        role_delivery = cfg.raw.get("role_delivery", {}).get(
+            speaker, cfg.raw.get("role_delivery", {}).get("storyteller", {})
+        )
+        tts_speed = float(member.get("speed", role_delivery.get("speed", 1.0)))
+        sentence_pause = float(member.get("sentence_pause", role_delivery.get("sentence_pause", 0.25)))
+        clause_pause = float(member.get("clause_pause", role_delivery.get("clause_pause", 0.1)))
         spoken = spoken_text(line["text"], prons)
         emotion, delivery = NEUTRAL, None
         if emotions is not None:
@@ -245,7 +282,56 @@ def plan_jobs(
                     f"(allowed: {', '.join(emotions.names)})"
                 )
             delivery = emotions.feeling(emotion)
-        extra = delivery.semitones if delivery else 0.0
+        raw_pause = line.get("pause_after")
+        min_pause = MIN_DRAMATIZED_PAUSE_AFTER if is_dramatized else 0.15
+        pause_after = (
+            max(min_pause, min(2.0, float(raw_pause)))
+            if isinstance(raw_pause, int | float) and not isinstance(raw_pause, bool)
+            else None
+        )
+        is_cloud = engine in ("openai", "gemini")
+        if is_cloud:
+            # Let expressive cloud voice actors perform emotion & character naturally without
+            # artificial FFmpeg pitch/tempo distortion.
+            total_semitones = 0.0
+            post_speed = 1.0
+            gain_db = -4.0 if emotion == "whisper" else 0.0
+        elif is_dramatized and delivery is not None and not delivery.is_neutral:
+            # Apply speed natively in Kokoro and shape intra-sentence pauses to match the
+            # emotional tone, while capping total pitch lift so voices stay natural.
+            tts_speed = round(max(0.76, min(1.12, tts_speed * delivery.speed)), 3)
+            if emotion in ("whisper", "sleepy", "calm"):
+                sentence_pause = round(min(0.68, sentence_pause + 0.12), 3)
+                clause_pause = round(min(0.34, clause_pause + 0.06), 3)
+            elif emotion in ("excited", "surprised"):
+                sentence_pause = round(max(0.28, sentence_pause - 0.06), 3)
+                clause_pause = round(max(0.14, clause_pause - 0.03), 3)
+            if delivery.semitones > 0:
+                extra = round(min(1.0, delivery.semitones), 3)
+            elif delivery.semitones < 0:
+                extra = round(max(-0.35, delivery.semitones * 0.45), 3)
+            else:
+                extra = 0.0
+            total_semitones = round(max(-2.0, min(2.2, semitones + extra)), 3)
+            post_speed = 1.0
+            gain_db = delivery.gain_db
+        else:
+            extra = delivery.semitones if delivery else 0.0
+            total_semitones = round(max(-2.0, min(2.2, semitones + extra)), 3) if is_dramatized else semitones + extra
+            post_speed = delivery.speed if delivery else 1.0
+            gain_db = delivery.gain_db if delivery else 0.0
+        cloud_voice = ""
+        if engine == "openai":
+            cloud_voice = str(member.get("openai_voice") or "").strip()
+        elif engine == "gemini":
+            cloud_voice = str(member.get("gemini_voice") or "").strip()
+        char_age = member.get("age")
+        char_behavior = str(member.get("behavior") or "").strip()
+        raw_effects = line.get("effects") if line.get("effects") is not None else member.get("effects")
+        try:
+            effects = normalize_effects(raw_effects)
+        except ValueError as exc:
+            raise ConfigError(f"{line_id}: {exc}") from None
         jobs.append(
             LineJob(
                 line_id,
@@ -256,14 +342,37 @@ def plan_jobs(
                 spoken,
                 word_count(line["text"]),
                 voice,
-                semitones + extra,
-                clip_key(spoken, voice, semitones, cfg, emotion, delivery, tts_speed, sentence_pause, clause_pause),
+                total_semitones,
+                clip_key(
+                    spoken,
+                    voice,
+                    round(total_semitones, 3),
+                    cfg,
+                    emotion,
+                    delivery,
+                    tts_speed,
+                    sentence_pause,
+                    clause_pause,
+                    effects,
+                    engine=engine,
+                    cloud_voice=cloud_voice,
+                    age=char_age,
+                ),
                 emotion,
-                delivery.speed if delivery else 1.0,
-                delivery.gain_db if delivery else 0.0,
+                post_speed,
+                gain_db,
                 tts_speed,
                 sentence_pause,
                 clause_pause,
+                pause_after,
+                effects,
+                engine=engine,
+                actor_key=str(member.get("actor_key") or ""),
+                cloud_voice=cloud_voice,
+                speaker_name=str(member.get("name") or speaker),
+                role_description=str(member.get("description") or ""),
+                age=char_age,
+                behavior=char_behavior,
             )
         )
 
@@ -396,10 +505,35 @@ def synthesize_retrying(
     sentence_pause: float = 0.25,
     clause_pause: float = 0.1,
     sleep=time.sleep,
+    *,
+    emotion: str = NEUTRAL,
+    actor_key: str = "",
+    voice_override: str = "",
+    speaker_name: str = "",
+    role_description: str = "",
+    age: int | str | None = None,
+    behavior: str = "",
 ) -> np.ndarray:
     """One engine call; retries GPU timeout if engine supports recovery."""
+    is_cloud = bool(getattr(engine, "is_expressive_cloud", False))
     for retry in range(GPU_RETRIES + 1):
         try:
+            if is_cloud:
+                return engine.synthesize(
+                    text,
+                    voice,
+                    seed,
+                    speed=speed,
+                    sentence_pause=sentence_pause,
+                    clause_pause=clause_pause,
+                    emotion=emotion,
+                    actor_key=actor_key,
+                    voice_override=voice_override,
+                    speaker_name=speaker_name,
+                    role_description=role_description,
+                    age=age,
+                    behavior=behavior,
+                )
             return engine.synthesize(
                 text,
                 voice,
@@ -437,6 +571,13 @@ def make_clip(
                 speed=job.tts_speed,
                 sentence_pause=job.sentence_pause,
                 clause_pause=job.clause_pause,
+                emotion=job.emotion,
+                actor_key=job.actor_key,
+                voice_override=job.cloud_voice,
+                speaker_name=job.speaker_name,
+                role_description=job.role_description,
+                age=job.age,
+                behavior=job.behavior,
             ),
             cfg.sample_rate,
             job.semitones,
@@ -450,6 +591,8 @@ def make_clip(
         measure = measure_clip(raw, trimmed, cfg.sample_rate, job.words, cfg.checks)
         problems = clip_problems(measure, cfg.checks)
         if not problems:
+            if job.effects:
+                trimmed = apply_voice_effects(trimmed, cfg.sample_rate, job.effects)
             return trimmed, measure, attempt, []
         # Leave some headroom for variation in the next synthesis.
         if measure.peak >= FULL_SCALE:
@@ -546,7 +689,11 @@ def build_tracks(
     rebuilt: list[str] = []
     for name, items in groups.items():
         gaps = [
-            pause_between(a.job.speaker, a.job.role, b.job.speaker, b.job.role, cfg.pauses)
+            (
+                a.job.pause_after
+                if a.job.pause_after is not None
+                else pause_between(a.job.speaker, a.job.role, b.job.speaker, b.job.role, cfg.pauses)
+            )
             for a, b in zip(items, items[1:], strict=False)
         ]
         # Audio content, timing and the text/role written to the timing JSON all feed the key,
@@ -877,7 +1024,12 @@ def approve(
     return status
 
 
-def create_engine(cfg: VoiceConfig):
+def create_engine(cfg: VoiceConfig, *, engine: str | None = None):
+    active = resolve_tts_engine(engine, config_default=str(cfg.raw.get("engine") or "kokoro"))
+    if active == "openai":
+        return OpenAIVoice()
+    if active == "gemini":
+        return GeminiVoice()
     return KokoroVoice(cfg.model, cfg.raw.get("voice_blends"))
 
 
@@ -899,6 +1051,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="confirm a person has reviewed the episode script (spec 001 AC-7.4)",
     )
     parser.add_argument("--force", action="store_true", help="re-synthesize every line")
+    parser.add_argument(
+        "--engine",
+        choices=VALID_TTS_ENGINES,
+        default=None,
+        help="voice engine: kokoro (local), openai (gpt-4o-mini-tts), gemini, or auto",
+    )
     args = parser.parse_args(argv)
     if args.command != "download" and not args.book:
         parser.error("--book is required for synthesis and approval")
@@ -931,18 +1089,31 @@ def _synthesize(
             file=sys.stderr,
         )
         return 1
+    active_engine = resolve_tts_engine(
+        args.engine or (book.get("metadata") or {}).get("tts_engine"),
+        config_default=str(cfg.raw.get("engine") or "kokoro"),
+    )
     prons = load_pronunciations(book, args.book)
-    jobs = plan_jobs(script, cfg, prons, emotions)
-    print(f"synthesizing {len(jobs)} lines into {paths.root}")
+    jobs = plan_jobs(script, cfg, prons, emotions, engine=active_engine)
+    print(f"synthesizing {len(jobs)} lines into {paths.root} (engine={active_engine})")
+    def _make_engine():
+        if active_engine == "kokoro":
+            return create_engine(cfg)
+        return create_engine(cfg, engine=active_engine)
+
+    def _shift(audio, sr, semitones, speed, gain_db):
+        try:
+            return pitch_shift(audio, sr, semitones, speed, gain_db, preserve_formants=True)
+        except TypeError:
+            return pitch_shift(audio, sr, semitones, speed, gain_db)
+
     outcomes = synthesize_clips(
         jobs,
         paths,
-        lambda: create_engine(cfg),
+        _make_engine,
         cfg,
         force=args.force,
-        shift=lambda audio, sr, semitones, speed, gain_db: pitch_shift(
-            audio, sr, semitones, speed, gain_db
-        ),
+        shift=_shift,
         on_progress=lambda o: (
             o.synthesized
             and print(f"  {o.job.line_id}: {o.measure.duration:.1f} s, attempt {o.attempts}")

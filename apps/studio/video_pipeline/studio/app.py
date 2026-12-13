@@ -276,6 +276,9 @@ class Studio:
         self.write_lock = threading.Lock()  # serialises every check-then-act (module docstring)
         self.masks: dict[tuple[str, int, str], bytes] = {}  # (slug, page, cut_hash) → PNG
         self.masks_lock = threading.Lock()
+        self._preview_voice_lock = threading.Lock()
+        self._preview_voice: object | None = None
+        self.preview_voice_factory: Callable[..., object] | None = None
         self.thumbs: dict[tuple[str, int], bytes] = {}  # (path, mtime_ns) → JPEG (spec 014)
         self.drafts = DraftStore(paths.root, paths.custom_books_dir)
         self.port = port
@@ -662,6 +665,9 @@ class Studio:
             "job": self.last_job(book),
             "blueprint": sb.blueprint_status(self.paths, book),
             "characters": sb.character_sheet(self.paths, book),
+            "voice_studio": sb.character_voices_view(self.paths, book),
+            "voice_saved": request.query_params.get("voices") == "saved",
+            "voice_busy": busy,
             "paint": status["pictures"],
             "paint_button": STAGE_BUTTONS[sb.PAINT_STAGE],
             "paint_blocked": busy or self.gate(book, sb.PAINT_STAGE),
@@ -679,6 +685,156 @@ class Studio:
         context["animation"] = sb.animation_summary(rows)
         context["animation_attention"] = sb.animation_attention(rows)
         return self.render(request, "book.html", context)
+
+    def voices_page(self, request: Request) -> Response:
+        book = self.book_or_none(request)
+        if book is None:
+            return self.not_found(request)
+        busy = self.busy_reason()
+        video_result = None if book.error else sb.video_check(self.paths, book)
+        status = self.status_of(book, video_result=video_result)
+        steps = self.flow_steps(book, status=status)
+        context = {
+            "book": book,
+            "steps": steps,
+            "status": status,
+            "voice_studio": sb.character_voices_view(self.paths, book),
+            "voice_saved": request.query_params.get("voices") == "saved",
+            "voice_busy": busy,
+            "editions": status["editions"],
+            "job": self.last_job(book),
+        }
+        return self.render(request, "voices.html", context)
+
+    async def save_character_voices(self, request: Request) -> Response:
+        book = self.book_or_none(request)
+        if book is None:
+            return self.not_found(request)
+        form = await request.form()
+
+        def _commit() -> tuple[int, list[str]]:
+            with self.write_lock:
+                busy = self.busy_reason()
+                if busy:
+                    return 409, [busy]
+                count_raw = str(form.get("voice_count", "0")).strip()
+                try:
+                    count = max(0, min(50, int(count_raw)))
+                except ValueError:
+                    return 400, ["invalid character count"]
+                updates: dict[str, dict] = {}
+                for idx in range(count):
+                    name = str(form.get(f"char_name_{idx}", "")).strip()
+                    if not name:
+                        continue
+                    updates[name] = {
+                        "actor_key": str(form.get(f"actor_key_{idx}", "")).strip(),
+                        "voice": str(form.get(f"voice_{idx}", "")).strip(),
+                        "speed": form.get(f"speed_{idx}", "0.94"),
+                        "pitch_semitones": form.get(f"pitch_{idx}", "0.0"),
+                        "sentence_pause": form.get(f"sentence_pause_{idx}", "0.35"),
+                        "clause_pause": form.get(f"clause_pause_{idx}", "0.15"),
+                        "effects": [str(v) for v in form.getlist(f"effects_{idx}")],
+                    }
+                if not updates:
+                    return 400, ["no character voice settings submitted"]
+                errs = sb.save_character_voices(self.paths, book, updates)
+                if errs:
+                    return 400, errs
+                return 200, []
+
+        code, errors = await run_in_threadpool(_commit)
+        if code != 200:
+            return self.message(
+                request, "Could not save voice settings", errors, code, f"/books/{book.slug}/voices"
+            )
+        return RedirectResponse(f"/books/{book.slug}/voices?voices=saved", status_code=303)
+
+    async def preview_character_voice(self, request: Request) -> Response:
+        """Synthesize a quick WAV audition clip for a character's voice settings."""
+        book = self.book_or_none(request)
+        if book is None:
+            return JSONResponse({"error": "Book not found."}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "Request body must be JSON."}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "Request body must be a JSON object."}, status_code=400)
+
+        def _synth() -> tuple[int, bytes | str]:
+            import soundfile as sf
+
+            from video_pipeline.tts import (
+                KokoroVoice,
+                PitchShiftError,
+                VoiceUnavailable,
+                pitch_shift,
+            )
+            from video_pipeline.voice_fx import apply_voice_effects, normalize_effects
+
+            try:
+                vcfg = sv.load_voice_config(Path(self.paths.root) / "config" / "voices.json")
+            except ConfigError as exc:
+                return 500, str(exc)
+
+            voice = str(body.get("voice") or "").strip()
+            if voice not in vcfg.supported_voices:
+                return 400, f"Unsupported voice: {voice!r}"
+            try:
+                fx_chain = normalize_effects(body.get("effects"))
+            except ValueError as exc:
+                return 400, str(exc)
+            text = " ".join(str(body.get("text") or "").split()).strip()
+            if not text:
+                text = "Hello! This is how my character voice will sound in the story."
+            text = text[:260]
+            try:
+                speed = max(0.70, min(1.35, float(body.get("speed", 0.94))))
+                pitch = max(-3.0, min(3.0, float(body.get("pitch_semitones", 0.0))))
+                sent_p = max(0.10, min(0.80, float(body.get("sentence_pause", 0.35))))
+                clause_p = max(0.05, min(0.45, float(body.get("clause_pause", 0.15))))
+            except (TypeError, ValueError):
+                return 400, "Speed, pitch, and pauses must be numbers."
+
+            with self._preview_voice_lock:
+                if self._preview_voice is None:
+                    factory = self.preview_voice_factory or (
+                        lambda: KokoroVoice(vcfg.model, vcfg.raw.get("voice_blends", {}))
+                    )
+                    try:
+                        self._preview_voice = factory()
+                    except VoiceUnavailable as exc:
+                        return 503, str(exc)
+                engine = self._preview_voice
+                try:
+                    audio = engine.synthesize(
+                        text,
+                        voice,
+                        vcfg.seed,
+                        speed=speed,
+                        sentence_pause=sent_p,
+                        clause_pause=clause_p,
+                    )
+                    if pitch != 0.0:
+                        audio = pitch_shift(audio, engine.sample_rate, pitch)
+                    if fx_chain:
+                        audio = apply_voice_effects(audio, engine.sample_rate, fx_chain)
+                except (VoiceUnavailable, PitchShiftError, RuntimeError) as exc:
+                    return 500, str(exc)
+
+            buf = io.BytesIO()
+            sf.write(buf, audio, engine.sample_rate, format="WAV", subtype="PCM_16")
+            return 200, buf.getvalue()
+
+        status_code, payload = await run_in_threadpool(_synth)
+        if status_code != 200:
+            return JSONResponse({"error": str(payload)}, status_code=status_code)
+        return Response(
+            content=payload,
+            media_type="audio/wav",
+            headers={"Cache-Control": "no-store"},
+        )
 
     def book_youtube_page(self, request: Request) -> Response:
         book = self.book_or_none(request)
@@ -1559,6 +1715,9 @@ class Studio:
             problems.append(f"The maximum page count must be {low} to {high}.")
         if not author:
             problems.append("Enter the author name.")
+        book_style = str(form.get("book_style") or "read_aloud").strip()
+        if book_style not in ("read_aloud", "dramatized"):
+            problems.append("Choose a valid book style.")
         idea, problem = self._chosen_idea(str(form.get("run") or ""), form.get("index"))
         if problem:
             problems.append(problem)
@@ -1568,7 +1727,7 @@ class Studio:
         # (no draft review stop, and no separate paint job) and runs every stage after it.
         stage = sb.AUTOPILOT_STAGE if form.get("autopilot") == "1" else "blueprint"
         with self.write_lock:
-            draft = self.drafts.new_draft(idea, pages, author)
+            draft = self.drafts.new_draft(idea, pages, author, book_style=book_style)
             reason = self._start_story(stage, draft["id"], draft["id"])
             if reason:
                 self.drafts.discard(draft["id"])
@@ -2571,6 +2730,13 @@ def create_app(
             methods=["POST"],
         ),
         Route("/books/{slug}/blueprint/style-bible", studio.rebuild_style_bible, methods=["POST"]),
+        Route("/books/{slug}/voices", studio.voices_page),
+        Route("/books/{slug}/characters/voices", studio.save_character_voices, methods=["POST"]),
+        Route(
+            "/books/{slug}/characters/preview-voice",
+            studio.preview_character_voice,
+            methods=["POST"],
+        ),
         Route("/books/{slug}", studio.book_page),
         Route("/books/{slug}/run/{stage}", studio.run_stage, methods=["POST"]),
         Route("/books/{slug}/youtube", studio.book_youtube_page),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Collection
@@ -17,6 +18,8 @@ OUTRO_EFFECT = "zoom_out_warm_fade"
 SPEAKERS = ("storyteller", "kid_older", "kid_younger")
 KIDS = ("kid_older", "kid_younger")
 CAST_FIELDS = ("name", "voice", "description")
+DRAMATIZED_STYLE = "dramatized"
+BOOK_STYLES = ("read_aloud", DRAMATIZED_STYLE)
 TOP_LEVEL_KEYS = (
     "book_slug",
     "title",
@@ -229,10 +232,124 @@ def validate_script(
         errors.append("aspect_ratio must be '16:9'")
     if script["resolution"] != [1920, 1080]:
         errors.append("resolution must be [1920, 1080]")
+    if script.get("style") == DRAMATIZED_STYLE:
+        errors += _dramatized_cast_errors(script["cast"])
+        cast_speakers = set(script["cast"]) if isinstance(script["cast"], dict) else set()
+        errors += _dramatized_bookend_errors(
+            script["intro"], "intro", cast_speakers, terms, allowed_ambience, emotions
+        )
+        errors += _dramatized_bookend_errors(
+            script["outro"], "outro", cast_speakers, terms, allowed_ambience, emotions
+        )
+        errors += _dramatized_page_errors(
+            script["pages"], book, cast_speakers, terms, allowed_ambience, emotions
+        )
+        return errors
     errors += _cast_errors(script["cast"])
     errors += _bookend_errors(script["intro"], "intro", terms, title, allowed_ambience, emotions)
     errors += _bookend_errors(script["outro"], "outro", terms, title, allowed_ambience, emotions)
     errors += _page_errors(script["pages"], book, terms, allowed_ambience, emotions)
+    return errors
+
+
+def load_voice_actors(path: Path) -> dict:
+    """Load the predefined voice actors roster (`config/voice_actors.json`)."""
+    path = Path(path)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(f"voice actors file not found: {path}") from None
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"voice actors file is not valid JSON: {path} ({exc})") from None
+    if not isinstance(raw, dict) or "storyteller" not in raw:
+        raise ConfigError(f"{path}: voice actors must define at least 'storyteller'")
+    for role, member in raw.items():
+        if not isinstance(member, dict):
+            raise ConfigError(f"{path}: voice actor {role!r} must be an object")
+        for field in (*CAST_FIELDS, "actor"):
+            if not str(member.get(field, "")).strip():
+                raise ConfigError(f"{path}: voice actor {role!r} is missing {field!r}")
+    return raw
+
+
+def _dramatized_cast_errors(cast: object) -> list[str]:
+    if not isinstance(cast, dict) or "storyteller" not in cast:
+        return ["cast must be an object defining at least 'storyteller'"]
+    errors: list[str] = []
+    for role, member in cast.items():
+        if not isinstance(member, dict):
+            errors.append(f"cast.{role} must be an object")
+            continue
+        for field in CAST_FIELDS:
+            if not str(member.get(field, "")).strip():
+                errors.append(f"cast.{role}.{field} is required")
+    return errors
+
+
+def _dramatized_line_errors(
+    where: str,
+    line: dict,
+    cast_speakers: set[str],
+    terms: list[str],
+    emotions: Collection[str] | None,
+) -> list[str]:
+    errors: list[str] = []
+    speaker = line.get("speaker")
+    text = str(line.get("text", "")).strip()
+    role = line.get("role")
+    if speaker not in cast_speakers:
+        errors.append(f"{where}: unknown speaker {speaker!r}")
+    if role not in ("narration", "dialogue", None):
+        errors.append(f"{where}: dramatized line role must be 'narration' or 'dialogue'")
+    if not text:
+        errors.append(f"{where}: line text is empty")
+    errors += _emotion_errors(where, line, emotions)
+    for term in find_disallowed(text, terms):
+        errors.append(f"{where}: disallowed term {term!r}")
+    return errors
+
+
+def _dramatized_bookend_errors(
+    block: dict,
+    name: str,
+    cast_speakers: set[str],
+    terms: list[str],
+    allowed: set[str] | None,
+    emotions: Collection[str] | None,
+) -> list[str]:
+    errors = _ambience_errors(name, block, allowed)
+    lines = block.get("lines", [])
+    if not isinstance(lines, list):
+        return [*errors, f"{name}: lines must be a list"]
+    for i, line in enumerate(lines):
+        errors += _dramatized_line_errors(f"{name} line {i + 1}", line, cast_speakers, terms, emotions)
+    return errors
+
+
+def _dramatized_page_errors(
+    pages: list[dict],
+    book: dict,
+    cast_speakers: set[str],
+    terms: list[str],
+    allowed: set[str] | None,
+    emotions: Collection[str] | None,
+) -> list[str]:
+    expected = [p["page_number"] for p in book["pages"]]
+    if [p.get("page_number") for p in pages] != expected:
+        return [f"pages must cover page numbers {expected[0]}..{expected[-1]} in order"]
+    errors: list[str] = []
+    for page in pages:
+        number = page["page_number"]
+        errors += _ambience_errors(f"page {number}", page, allowed)
+        errors += _animation_errors(f"page {number}", page)
+        lines = page.get("lines", [])
+        if not lines:
+            errors.append(f"page {number}: must have at least one line")
+            continue
+        for i, line in enumerate(lines):
+            errors += _dramatized_line_errors(
+                f"page {number} line {i + 1}", line, cast_speakers, terms, emotions
+            )
     return errors
 
 
@@ -289,18 +406,30 @@ def _line_errors(
 
 
 def _ambience_errors(where: str, block: dict, allowed: set[str] | None = None) -> list[str]:
-    if "ambience" not in block:
-        return []
-    names = block["ambience"]
-    if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
-        return [f"{where}: ambience must be a list of sound names"]
-    if allowed is None:
-        return []
-    return [
-        f"{where}: ambience {name!r} is not in the blueprint's sound palette"
-        for name in names
-        if name not in allowed
-    ]
+    errors: list[str] = []
+    if "ambience" in block:
+        names = block["ambience"]
+        if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+            errors.append(f"{where}: ambience must be a list of sound names")
+        elif allowed is not None:
+            errors += [
+                f"{where}: ambience {name!r} is not in the blueprint's sound palette"
+                for name in names
+                if name not in allowed
+            ]
+    if "music" in block and block["music"] is not None:
+        music = block["music"]
+        if not isinstance(music, str) or not music.strip():
+            errors.append(f"{where}: music must be a sound name string or null")
+    if "sfx_cues" in block:
+        cues = block["sfx_cues"]
+        if not isinstance(cues, list):
+            errors.append(f"{where}: sfx_cues must be a list of cue objects")
+        else:
+            for i, cue in enumerate(cues):
+                if not isinstance(cue, dict) or not isinstance(cue.get("sound"), str) or not cue["sound"].strip():
+                    errors.append(f"{where}: sfx_cues[{i}] must be an object with a non-empty 'sound'")
+    return errors
 
 
 # spec 010 FR-9: a page may turn its animation off or scale it; render.json may narrow this range

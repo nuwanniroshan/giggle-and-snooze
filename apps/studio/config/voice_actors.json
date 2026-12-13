@@ -1,0 +1,101 @@
+{
+  "storyteller": {
+    "name": "Narrator",
+    "actor": "Clara Vance",
+    "engine": "kokoro",
+    "voice": "af_heart",
+    "pitch_semitones": 0.0,
+    "speed": 0.94,
+    "sentence_pause": 0.38,
+    "clause_pause": 0.16,
+    "description": "Warm, soothing narrator who tells the story between character dialogue"
+  },
+  "char_hero_boy": {
+    "name": "Young Hero (Boy)",
+    "actor": "Oliver Reed",
+    "engine": "kokoro",
+    "voice": "am_michael",
+    "pitch_semitones": 0.0,
+    "speed": 0.98,
+    "sentence_pause": 0.30,
+    "clause_pause": 0.14,
+    "description": "Warm, curious young boy or brave protagonist"
+  },
+  "char_hero_girl": {
+    "name": "Young Hero (Girl)",
+    "actor": "Sophie Brooks",
+    "engine": "kokoro",
+    "voice": "af_bella",
+    "pitch_semitones": 0.0,
+    "speed": 0.98,
+    "sentence_pause": 0.30,
+    "clause_pause": 0.14,
+    "description": "Bright, kind young girl or lively protagonist"
+  },
+  "char_playful": {
+    "name": "Playful Companion",
+    "actor": "Toby Finch",
+    "engine": "kokoro",
+    "voice": "kid_leo",
+    "pitch_semitones": 0.0,
+    "speed": 1.02,
+    "sentence_pause": 0.28,
+    "clause_pause": 0.13,
+    "description": "Energetic, cheerful sidekick, robot buddy, woodland critter, or mischievous friend"
+  },
+  "char_little": {
+    "name": "Little Friend",
+    "actor": "Mia Chen",
+    "engine": "kokoro",
+    "voice": "kid_mia",
+    "pitch_semitones": 0.0,
+    "speed": 0.95,
+    "sentence_pause": 0.34,
+    "clause_pause": 0.16,
+    "description": "Sweet, tiny young voice for a little sibling, bunny, or baby animal"
+  },
+  "char_elder": {
+    "name": "Wise Elder",
+    "actor": "Arthur Hale",
+    "engine": "kokoro",
+    "voice": "am_adam",
+    "pitch_semitones": 0.0,
+    "speed": 0.88,
+    "sentence_pause": 0.42,
+    "clause_pause": 0.18,
+    "description": "Warm, gentle grandfather, wise owl, or elder mentor"
+  },
+  "char_gentle_adult": {
+    "name": "Gentle Caretaker",
+    "actor": "Hannah Vale",
+    "engine": "kokoro",
+    "voice": "af_nicole",
+    "pitch_semitones": 0.0,
+    "speed": 0.93,
+    "sentence_pause": 0.36,
+    "clause_pause": 0.16,
+    "description": "Warm, comforting mother, aunt, or kind caretaker"
+  },
+  "char_magical": {
+    "name": "Magical Voice",
+    "actor": "Luna Sterling",
+    "engine": "kokoro",
+    "voice": "af_sarah",
+    "pitch_semitones": 0.0,
+    "speed": 0.91,
+    "sentence_pause": 0.40,
+    "clause_pause": 0.18,
+    "description": "Soft, dreamy fairy, starlight spirit, or enchanted voice"
+  },
+  "char_gruff": {
+    "name": "Gentle Giant",
+    "actor": "Barnaby Stone",
+    "engine": "kokoro",
+    "voice": "am_fenrir",
+    "pitch_semitones": 0.0,
+    "speed": 0.88,
+    "sentence_pause": 0.40,
+    "clause_pause": 0.18,
+    "description": "Deep, cozy rumbling voice for a friendly bear, badger, or gentle giant"
+  }
+}

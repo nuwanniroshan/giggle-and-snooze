@@ -32,6 +32,7 @@ VIDEO_STEPS = [
     "voices",
     "approve",
     "ground",
+    "sound",
     "render",
 ]
 ALL_STEPS = [*VIDEO_STEPS, "build"]
@@ -47,6 +48,7 @@ def stage_of(cmd: list[str]) -> str:
         ("video_pipeline.generate_script", "script"),
         ("video_pipeline.synthesize_voices", "voices"),
         ("video_pipeline.ground_camera", "ground"),
+        ("video_pipeline.sound_direction", "sound"),
         ("video_pipeline.render_episode", "render"),
         ("build_book.py", "build"),
         ("video_pipeline.write_story", "story"),
@@ -68,6 +70,7 @@ class World:
         self.reviewed = False
         self.voices = "not_started"
         self.grounded = False
+        self.sound_directed = False
         self.video = "not_started"
         self.editions = "not_started"
         self.__dict__.update(states)
@@ -82,7 +85,7 @@ class World:
     def finished(cls, **states):
         base = dict(
             missing=[], unplanned=[], uncut=[], script="ok", reviewed=True,
-            voices="approved", grounded=True, video="done", editions="done",
+            voices="approved", grounded=True, sound_directed=True, video="done", editions="done",
         )  # fmt: skip
         return cls(**{**base, **states})
 
@@ -160,6 +163,8 @@ class World:
             self.voices = "needs_review"
         elif stage == "ground":
             self.grounded = True
+        elif stage == "sound":
+            self.sound_directed = True
         elif stage == "render":
             self.video = "done"
         elif stage == "build":
@@ -175,6 +180,10 @@ class World:
                     step, needs=lambda p, b: None if self.grounded else "camera missing"
                 )
                 if step.name == "ground"
+                else dataclasses.replace(
+                    step, needs=lambda p, b: None if self.sound_directed else "sound missing"
+                )
+                if step.name == "sound"
                 else step
                 for step in ap.STEPS
             ),
@@ -228,7 +237,7 @@ def test_with_editions_builds_book_after_the_video(paths, monkeypatch):
 def test_done_steps_are_skipped(paths, monkeypatch):  # AC-2.2
     world = World(missing=[], unplanned=[], uncut=[], script="ok").install(monkeypatch)
     assert go(paths, world) == 0
-    assert world.calls == ["review", "voices", "approve", "ground", "render"]
+    assert world.calls == ["review", "voices", "approve", "ground", "sound", "render"]
     steps = {s["stage"]: s["result"] for s in run_file(paths)["steps"]}
     assert steps["paint"] == steps["plan"] == steps["cut"] == steps["script"] == "skipped"
     assert steps["build"] == "skipped"
@@ -500,7 +509,7 @@ def test_children_use_stage_command_argv(paths, monkeypatch):  # FR-1
     book = sb.get_book(paths, PILOT_SLUG)
     expected = [
         stage_command(stage, book, paths)
-        for stage in ("paint", "plan", "cut", "script", "voices", "ground", "render")
+        for stage in ("paint", "plan", "cut", "script", "voices", "ground", "sound", "render")
     ]
     assert world.cmds == expected
     assert "--reviewed" in world.cmds[4]  # FR-4: the gate stays in the CLI

@@ -131,6 +131,11 @@ def temp_dir_for(books_dir: Path) -> Path:
     return path
 
 
+def sound_library_dir_for(books_dir: Path) -> Path:
+    """Shared reusable sound & music library alongside `books/` (`<library>/sound_library`)."""
+    return workspace_dir_for(books_dir) / "sound_library"
+
+
 def default_books_dir() -> Path:
     return MONOREPO_ROOT.parent / f"{MONOREPO_ROOT.name}-library" / "books"
 
@@ -220,6 +225,10 @@ class BookFolder:
         return self.episode_dir / "reviewed.json"
 
     @property
+    def sound_plan_path(self) -> Path:
+        return self.episode_dir / "sound_plan.json"
+
+    @property
     def blueprint_path(self) -> Path:
         return self.folder / "blueprint.json"
 
@@ -234,6 +243,10 @@ class BookFolder:
     @property
     def temp_dir(self) -> Path:
         return temp_dir_for(self.resolved_books_dir)
+
+    @property
+    def sound_library_dir(self) -> Path:
+        return sound_library_dir_for(self.resolved_books_dir)
 
 
 def book_folder(

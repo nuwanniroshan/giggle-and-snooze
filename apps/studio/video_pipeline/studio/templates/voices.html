@@ -1,0 +1,208 @@
+{% extends "book_base.html" %}
+{% from "_macros.html" import studio_icon %}
+{% set here = 'voices' %}
+{% block title %}Voice settings · {{ book.title }}{% endblock %}
+{% block stage_meta %}
+{% if voice_studio.characters %}<span class="workspace-pill">{{ voice_studio.characters|length }} voices</span>{% endif %}
+{% if voice_studio.effects %}<span class="workspace-pill">{{ voice_studio.effects|length }} audio effects</span>{% endif %}
+{% endblock %}
+{% block stage_actions %}
+<a class="studio-action secondary" href="/books/{{ book.slug }}/audio"><span>Audio review</span>{{ studio_icon('arrow_right') }}</a>
+{% endblock %}
+{% block content %}
+<section class="panel" id="voice-settings">
+  <div class="panel-head">
+    <h2>Character Voice Studio</h2>
+    <span class="muted">Tune each voice, stack audio effects (Echo, Robotic, Reverb&hellip;), and audition live</span>
+  </div>
+
+  {% if voice_saved %}
+  <div class="notice voice-saved-notice">
+    <p><strong>Voice settings saved.</strong> Re-run <em>Synthesize voices</em> (or Autopilot) to apply the updated voices and audio effects to the episode.</p>
+  </div>
+  {% endif %}
+  {% if voice_studio.error %}
+  <p class="strong">Voice settings unavailable: {{ voice_studio.error }}</p>
+  {% endif %}
+
+  {% if voice_studio.characters %}
+  <form method="post" action="/books/{{ book.slug }}/characters/voices" class="voice-studio-form" data-preview-url="/books/{{ book.slug }}/characters/preview-voice">
+    <input type="hidden" name="voice_count" value="{{ voice_studio.characters|length }}">
+    <div class="voice-page-grid">
+      {% for ch in voice_studio.characters %}
+      {% set idx = loop.index0 %}
+      <div class="voice-card" data-voice-card="{{ idx }}">
+        <input type="hidden" name="char_name_{{ idx }}" value="{{ ch.name }}">
+        <div class="voice-card-head">
+          <strong>{{ ch.name }}</strong>
+          {% if ch.is_narrator %}<span class="workspace-pill">Narrator</span>{% endif %}
+        </div>
+        {% if ch.look %}
+        <p class="small muted voice-card-look">{{ ch.look }}</p>
+        {% endif %}
+
+        <div class="voice-grid-selects">
+          <label class="voice-field">
+            <span>Actor preset</span>
+            <select name="actor_key_{{ idx }}" data-actor-select="{{ idx }}">
+              <option value="">Custom</option>
+              {% for a in voice_studio.actors %}
+              <option value="{{ a.key }}"
+                data-voice="{{ a.voice }}"
+                data-speed="{{ a.speed }}"
+                data-pitch="{{ a.pitch_semitones }}"
+                data-sent="{{ a.sentence_pause }}"
+                data-clause="{{ a.clause_pause }}"
+                {% if ch.actor_key == a.key %}selected{% endif %}>{{ a.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="voice-field">
+            <span>Voice</span>
+            <select name="voice_{{ idx }}" data-voice-input="voice">
+              {% for v in voice_studio.voices %}
+              <option value="{{ v.id }}" {% if ch.voice == v.id %}selected{% endif %}>{{ v.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+
+        <div class="voice-grid-sliders">
+          <label class="voice-slider">
+            <span>Speed <output data-out="speed">{{ '%.2f'|format(ch.speed) }}</output>x</span>
+            <input type="range" name="speed_{{ idx }}" min="0.75" max="1.25" step="0.02" value="{{ ch.speed }}" data-voice-input="speed">
+          </label>
+          <label class="voice-slider">
+            <span>Pitch <output data-out="pitch">{{ '%+.1f'|format(ch.pitch_semitones) }}</output> st</span>
+            <input type="range" name="pitch_{{ idx }}" min="-2.0" max="2.0" step="0.1" value="{{ ch.pitch_semitones }}" data-voice-input="pitch">
+          </label>
+          <label class="voice-slider">
+            <span>Sentence pause <output data-out="sent">{{ '%.2f'|format(ch.sentence_pause) }}</output>s</span>
+            <input type="range" name="sentence_pause_{{ idx }}" min="0.15" max="0.70" step="0.02" value="{{ ch.sentence_pause }}" data-voice-input="sent">
+          </label>
+          <label class="voice-slider">
+            <span>Clause pause <output data-out="clause">{{ '%.2f'|format(ch.clause_pause) }}</output>s</span>
+            <input type="range" name="clause_pause_{{ idx }}" min="0.05" max="0.35" step="0.02" value="{{ ch.clause_pause }}" data-voice-input="clause">
+          </label>
+        </div>
+
+        <fieldset class="voice-fx-group">
+          <legend>Audio effects <span class="muted">(stack multiple)</span></legend>
+          <div class="voice-fx-pills">
+            {% for fx in voice_studio.effects %}
+            <label class="voice-fx-pill" title="{{ fx.description }}">
+              <input type="checkbox" name="effects_{{ idx }}" value="{{ fx.id }}" data-voice-fx{% if fx.id in ch.effects %} checked{% endif %}>
+              <span>{{ fx.label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <div class="voice-audition">
+          <input type="text" class="voice-sample-input" value="{{ ch.sample_line }}" placeholder="Sample line to test..." aria-label="Sample text for {{ ch.name }}" data-sample-text>
+          <button type="button" class="secondary voice-test-btn" data-test-voice>Test voice</button>
+          <span class="small muted voice-test-status" data-test-status aria-live="polite"></span>
+        </div>
+        <audio class="voice-preview-player" controls hidden data-preview-audio></audio>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="controls voice-save-bar">
+      <button type="submit"{% if voice_busy %} disabled{% endif %}>Save voice settings</button>
+      <a class="btn-outline" href="/books/{{ book.slug }}">Back to Story</a>
+      {% if voice_busy %}<span class="reason">{{ voice_busy }}</span>{% endif %}
+    </div>
+  </form>
+  {% else %}
+  <p class="muted">No characters found in this book yet.</p>
+  {% endif %}
+  <p class="small muted">Saved to <code>books/{{ book.slug }}/book.json</code> (<code>metadata.character_voices</code>) and synced to <code>episode/episode_script.json</code>. Every synthesized line for a character automatically passes through its selected audio effects chain.</p>
+</section>
+
+<script>
+(() => {
+  const form = document.querySelector('.voice-studio-form');
+  if (!form) return;
+  const previewUrl = form.getAttribute('data-preview-url');
+
+  const updateReadout = (card, key, val) => {
+    const out = card.querySelector(`[data-out="${key}"]`);
+    if (!out) return;
+    const num = parseFloat(val);
+    if (key === 'pitch') out.textContent = (num >= 0 ? '+' : '') + num.toFixed(1);
+    else out.textContent = num.toFixed(2);
+  };
+
+  form.querySelectorAll('[data-voice-card]').forEach((card) => {
+    const actorSel = card.querySelector('[data-actor-select]');
+    const voiceSel = card.querySelector('[data-voice-input="voice"]');
+    const speedIn = card.querySelector('[data-voice-input="speed"]');
+    const pitchIn = card.querySelector('[data-voice-input="pitch"]');
+    const sentIn = card.querySelector('[data-voice-input="sent"]');
+    const clauseIn = card.querySelector('[data-voice-input="clause"]');
+    const testBtn = card.querySelector('[data-test-voice]');
+    const statusEl = card.querySelector('[data-test-status]');
+    const sampleIn = card.querySelector('[data-sample-text]');
+    const audioEl = card.querySelector('[data-preview-audio]');
+    let lastBlobUrl = null;
+
+    if (actorSel) {
+      actorSel.addEventListener('change', () => {
+        const opt = actorSel.options[actorSel.selectedIndex];
+        if (!opt || !opt.value) return;
+        if (opt.dataset.voice) voiceSel.value = opt.dataset.voice;
+        if (opt.dataset.speed) { speedIn.value = opt.dataset.speed; updateReadout(card, 'speed', speedIn.value); }
+        if (opt.dataset.pitch) { pitchIn.value = opt.dataset.pitch; updateReadout(card, 'pitch', pitchIn.value); }
+        if (opt.dataset.sent) { sentIn.value = opt.dataset.sent; updateReadout(card, 'sent', sentIn.value); }
+        if (opt.dataset.clause) { clauseIn.value = opt.dataset.clause; updateReadout(card, 'clause', clauseIn.value); }
+      });
+    }
+
+    [['speed', speedIn], ['pitch', pitchIn], ['sent', sentIn], ['clause', clauseIn]].forEach(([k, el]) => {
+      if (el) el.addEventListener('input', () => updateReadout(card, k, el.value));
+    });
+
+    if (testBtn) {
+      testBtn.addEventListener('click', async () => {
+        testBtn.disabled = true;
+        statusEl.textContent = 'Synthesizing...';
+        const effects = Array.from(card.querySelectorAll('[data-voice-fx]:checked')).map((el) => el.value);
+        try {
+          const resp = await fetch(previewUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              voice: voiceSel.value,
+              speed: parseFloat(speedIn.value),
+              pitch_semitones: parseFloat(pitchIn.value),
+              sentence_pause: parseFloat(sentIn.value),
+              clause_pause: parseFloat(clauseIn.value),
+              effects,
+              text: sampleIn.value,
+            }),
+          });
+          if (!resp.ok) {
+            let msg = 'Preview failed';
+            try { const err = await resp.json(); if (err.error) msg = err.error; } catch {}
+            statusEl.textContent = msg;
+            return;
+          }
+          const blob = await resp.blob();
+          if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+          lastBlobUrl = URL.createObjectURL(blob);
+          audioEl.src = lastBlobUrl;
+          audioEl.hidden = false;
+          statusEl.textContent = '';
+          audioEl.play().catch(() => {});
+        } catch (err) {
+          statusEl.textContent = 'Could not reach Studio server.';
+        } finally {
+          testBtn.disabled = false;
+        }
+      });
+    }
+  });
+})();
+</script>
+{% endblock %}

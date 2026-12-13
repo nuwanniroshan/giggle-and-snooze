@@ -403,8 +403,12 @@ def test_upload_disabled_reasons_in_order(s, yt, monkeypatch):
     assert reason() == "Connect a channel on the YouTube page first"
     assert "Connect a channel on the YouTube page first" in book_page(s)
     connect(yt)
-    assert "out of date" in reason() and "page 3 changed" in reason()
-    rendered(s, monkeypatch)
+    assert reason() == "the video is not rendered yet"
+    folder = folder_of(s)
+    write_record(folder)
+    (folder.build_dir / "video" / f"{folder.slug}.mp4").write_bytes(b"\0" * (2 * 1024 * 1024))
+    # Enabled as soon as the video is rendered, even if video_check reports out_of_date.
+    assert sb.youtube_panel(s.paths, s.book())["write_disabled"] is None
     assert reason() == "Write YouTube text first"
     path = with_text(s)
     assert reason() is None

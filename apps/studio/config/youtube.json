@@ -2,7 +2,7 @@
   "series": "Giggle & Snooze",
   "site_link": "http://giggleandsnooze.com/",
   "site_line": "More stories: http://giggleandsnooze.com/",
-  "categories": {"storybook": "27", "nursery_rhyme": "10"},
+  "categories": {"storybook": "27", "nursery_rhyme": "10", "drama": "24"},
   "default_kind": "storybook",
   "default_language": "en",
   "chapter_labels": {"intro": "Welcome", "outro": "Goodnight"},

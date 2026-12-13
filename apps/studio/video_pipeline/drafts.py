@@ -38,6 +38,8 @@ from video_pipeline.library import (
 from video_pipeline.story_tools import book_errors, load_gentle_terms
 
 STATES = ("designing", "writing", "ready", "failed", "design_failed", "interrupted")
+BOOK_STYLES = ("read_aloud", "dramatized")
+DEFAULT_BOOK_STYLE = "read_aloud"
 IDEAS_DIR = "ideas"
 # Slugs a book may not take because a studio route already uses that path (`/books/new`).
 RESERVED_SLUGS = frozenset({"new"})
@@ -117,13 +119,23 @@ class DraftStore:
     def blueprint_path(self, draft_id: str) -> Path:
         return self.draft_folder(draft_id) / BLUEPRINT_FILE
 
-    def new_draft(self, idea: dict, pages: int, author: str, state: str = "designing") -> dict:
+    def new_draft(
+        self,
+        idea: dict,
+        pages: int,
+        author: str,
+        state: str = "designing",
+        book_style: str = DEFAULT_BOOK_STYLE,
+    ) -> dict:
+        if book_style not in BOOK_STYLES:
+            raise DraftError(f"unknown book style {book_style!r}; expected one of {', '.join(BOOK_STYLES)}")
         draft_id = uuid.uuid4().hex[:12]
         now = _now()
         record = {
             "id": draft_id,
             "state": state,
             "phase": "design",
+            "book_style": book_style,
             "idea": idea,
             "pages": pages,
             "author": author,
@@ -212,6 +224,7 @@ class DraftStore:
             "title": title,
             "subtitle": book["metadata"].get("subtitle", ""),
             "author": record["author"],
+            "book_style": record.get("book_style", DEFAULT_BOOK_STYLE),
             "age_range": record["idea"]["age_range"],
             "blurb": book["metadata"].get("blurb", ""),
             "dedication": book["metadata"].get("dedication", ""),

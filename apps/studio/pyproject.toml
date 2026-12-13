@@ -21,6 +21,7 @@ dependencies = [
     "google-api-python-client>=2.150",
     "kokoro-onnx>=0.6.1",
     "huggingface-hub>=2.4.0",
+    "yt-dlp>=2026.12.6",
 ]
 
 [dependency-groups]

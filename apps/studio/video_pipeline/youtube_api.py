@@ -390,7 +390,14 @@ class GoogleYouTube:
 # --- upload ---------------------------------------------------------------------------------
 
 
-def video_body(text: dict, full_description: str, category_id: str, language: str) -> dict:
+def video_body(
+    text: dict,
+    full_description: str,
+    category_id: str,
+    language: str,
+    *,
+    made_for_kids: bool = _MADE_FOR_KIDS,
+) -> dict:
     return {
         "snippet": {
             "title": text["title"],
@@ -400,7 +407,7 @@ def video_body(text: dict, full_description: str, category_id: str, language: st
             "defaultLanguage": language,
             "defaultAudioLanguage": language,
         },
-        "status": {"privacyStatus": _PRIVACY, "selfDeclaredMadeForKids": _MADE_FOR_KIDS},
+        "status": {"privacyStatus": _PRIVACY, "selfDeclaredMadeForKids": bool(made_for_kids)},
     }
 
 

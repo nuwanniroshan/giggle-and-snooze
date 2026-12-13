@@ -13,12 +13,31 @@
     "af_sarah",
     "am_fenrir",
     "af_sky",
+    "af_kore",
+    "am_eric",
+    "am_onyx",
+    "am_puck",
+    "am_liam",
+    "af_nova",
+    "af_jessica",
+    "af_river",
+    "bm_fable",
+    "bm_george",
+    "bf_emma",
+    "am_echo",
+    "bf_lily",
     "kid_leo",
-    "kid_mia"
+    "kid_mia",
+    "kid_williams",
+    "kid_linda",
+    "dad_blend"
   ],
   "voice_blends": {
     "kid_leo": {"af_sky": 0.65, "am_michael": 0.35},
-    "kid_mia": {"af_bella": 0.60, "af_sky": 0.40}
+    "kid_mia": {"af_bella": 0.60, "af_sky": 0.40},
+    "kid_williams": {"am_michael": 0.65, "af_sky": 0.35},
+    "kid_linda": {"af_bella": 0.70, "af_sky": 0.30},
+    "dad_blend": {"am_eric": 0.60, "am_onyx": 0.40}
   },
   "pitch_semitones": {
     "storyteller": 0,

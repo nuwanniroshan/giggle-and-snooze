@@ -198,13 +198,29 @@
   </details>
 </section>
 {% endif %}
-{% if characters %}
+{% if characters or (voice_studio is defined and voice_studio.characters) %}
 <section class="panel" id="characters">
-  <div class="panel-head"><h2>Characters</h2><span class="muted">How they look on every page</span></div>
+  <div class="panel-head">
+    <h2>Characters</h2>
+    <a class="open btn-outline" href="/books/{{ book.slug }}/voices"><span>Voice settings</span>{{ studio_icon('arrow_right') }}</a>
+  </div>
+  {% if voice_studio is defined and voice_studio.characters %}
+  <dl class="facts">
+    {% for ch in voice_studio.characters %}
+    <dt>
+      {{ ch.name }}
+      <span class="workspace-pill">{{ ch.voice_label }}</span>
+      {% for fx in ch.effects %}<span class="workspace-pill is-accent">{{ fx|replace('_', ' ') }}</span>{% endfor %}
+    </dt>
+    <dd>{{ ch.look or 'Story character' }}</dd>
+    {% endfor %}
+  </dl>
+  {% else %}
   <dl class="facts">
     {% for c in characters %}<dt>{{ c.name }}</dt><dd>{{ c.look }}</dd>{% endfor %}
   </dl>
-  <p class="small muted">Edit in <code>books/{{ book.slug }}/book.json</code> (style_bible.characters); pictures are not repainted automatically.</p>
+  {% endif %}
+  <p class="small muted">Edit character looks in <code>books/{{ book.slug }}/book.json</code>, or open <a href="/books/{{ book.slug }}/voices">Voice settings</a> to customize voices and audio effects.</p>
 </section>
 {% endif %}
 </div>

@@ -39,7 +39,13 @@
     "limiter_ms": 30.0,
     "ambience_gain_db": -20.0,
     "ambience_fade": 1.5,
-    "loop_crossfade": 1.0
+    "loop_crossfade": 1.0,
+    "music_gain_db": -14.0,
+    "music_duck_db": -7.0,
+    "music_fade": 2.0,
+    "duck_attack_s": 0.25,
+    "duck_release_s": 0.85,
+    "ambience_duck_db": -4.0
   },
   "video": {
     "crf": 18,

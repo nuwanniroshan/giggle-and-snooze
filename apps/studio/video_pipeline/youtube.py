@@ -211,10 +211,10 @@ def chapters_from_record(record: dict, book: dict, settings: YouTubeSettings) ->
         if name == "back-cover":
             back_cover_start = start
             continue
-        if name == "intro":
+        if name in ("intro", "cover-open", "logo-open"):
             label = settings.chapter_labels["intro"]
-        elif name == "outro":
-            label = settings.chapter_labels["outro"]
+        elif name in ("outro", "credits"):
+            label = "Credits" if name == "credits" else settings.chapter_labels["outro"]
             if back_cover_start is not None:
                 start = back_cover_start
         elif match := _PAGE_SECTION.match(name):
@@ -337,6 +337,15 @@ def text_problems(
     return found + chapter_problems(chapters, duration, settings)
 
 
+def made_for_kids_for(book: dict) -> bool:
+    """Audience flag from `metadata.made_for_kids` (defaults to True for legacy children's books)."""
+    meta = book.get("metadata") if isinstance(book, dict) else None
+    val = meta.get("made_for_kids") if isinstance(meta, dict) else None
+    if isinstance(val, bool):
+        return val
+    return True
+
+
 def category_for(book: dict, text: dict | None, settings: YouTubeSettings) -> str:
     if text and text.get("category_id"):
         return str(text["category_id"])
@@ -455,8 +464,8 @@ def upload_state(paths: YouTubePaths, render_record: dict | None) -> str:
 
 # --- Codex writes the text (phase 4: Story 2, FR-2, FR-3) ---------------------------------
 
-TEXT_PROMPT = """You write the YouTube title, description and tags for one read-aloud video \
-of a children's picture book in the {series} series.
+TEXT_PROMPT = """You write the YouTube title, description and tags for one video \
+in the {series} series.
 
 Book title: {title}
 Subtitle: {subtitle}
@@ -466,11 +475,11 @@ Age range: {age_range}
 The story, page by page:
 {pages}
 
-Write, in your own words, for THIS book only:
-- title: must contain the exact book title {title!r}; at most {title_max} characters.
-- description: 2-4 short paragraphs, warm and written for parents, about this story and why it \
-makes a calm bedtime read-aloud.
-- tags: 8-15 short tags.
+Write, in your own words, for THIS episode only:
+- title: must contain the exact title {title!r}; aim for 55-70 characters (at most {title_max}), \
+optimized for YouTube search. Do NOT append '| {series}' at the end (the channel name already appears below the video).
+- description: {description_guidance}
+- tags: 8-15 short, high-intent search tags.
 No links, no email addresses, no '<' or '>', and no calls to like, subscribe, comment or buy. \
 Do not add chapters or the website: the pipeline adds them.
 Save with save_youtube_text(title, description, tags); fix every error it returns and save \
@@ -499,6 +508,14 @@ def build_prompt(book: dict, blueprint_mood: dict | None, settings: YouTubeSetti
         if page.get("title"):
             heading += f" - {page['title']}"
         pages.append(f"{heading}: {page.get('text', '')}")
+    is_kids = made_for_kids_for(book)
+    description_guidance = (
+        "2-4 short paragraphs, warm and written for parents, about this story and why it "
+        "makes a calm bedtime read-aloud."
+        if is_kids
+        else "2-3 punchy, fun paragraphs introducing the episode's mystery, comedy, and characters "
+        "for an ages 7-15 / all-ages adventure audience."
+    )
     return TEXT_PROMPT.format(
         series=settings.series,
         title=meta.get("title", ""),
@@ -508,6 +525,7 @@ def build_prompt(book: dict, blueprint_mood: dict | None, settings: YouTubeSetti
         mood=_mood_text(blueprint_mood),
         pages="\n".join(pages),
         title_max=settings.title_max_chars,
+        description_guidance=description_guidance,
     )
 
 
@@ -551,11 +569,12 @@ def write_youtube_text(
     """Have Codex write the book's YouTube text, refusing drafts with every FR-3 problem and
     feeding them back, until one is saved or the attempts run out (nothing written then)."""
     root = Path(root)
-    state, reason = (check or _render_check)(folder, root)
-    if state != "up_to_date":
-        detail = f": {reason}" if reason else ""
+    video = _video_file(folder)
+    record_path = _video_record(folder)
+    record = _read_json(record_path)
+    if record is None or not video.is_file():
         raise YouTubeError(
-            f"the video is {state}{detail}; render it first (render_episode --book {folder.slug})"
+            f"no rendered video at {video}; render it first (render_episode --book {folder.slug})"
         )
     paths = YouTubePaths(folder)
     if paths.text.exists() and not force:
@@ -568,10 +587,6 @@ def write_youtube_text(
         book = json.loads(folder.book_json.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise YouTubeError(f"book data not found: {folder.book_json}") from None
-    record_path = _video_record(folder)
-    record = _read_json(record_path)
-    if record is None:
-        raise YouTubeError(f"no video record at {record_path}; render the video first")
     chapters = chapters_from_record(record, book, settings)
     duration = float(record.get("duration", 0.0))
 
@@ -703,17 +718,13 @@ def upload_book(
     credentials = api.load_credentials(secrets, settings)
 
     # 2. the video
-    state, reason = (check or _render_check)(folder, root)
-    if state != "up_to_date":
-        detail = f": {reason}" if reason else ""
-        raise YouTubeError(
-            f"the video is {state}{detail}; render it first (render_episode --book {folder.slug})"
-        )
     video = _video_file(folder)
     record_path = _video_record(folder)
     record = _read_json(record_path)
     if record is None or not video.is_file():
-        raise YouTubeError(f"no rendered video at {video}; render it first")
+        raise YouTubeError(
+            f"no rendered video at {video}; render it first (render_episode --book {folder.slug})"
+        )
 
     # 3. the text
     paths = YouTubePaths(folder)
@@ -735,13 +746,14 @@ def upload_book(
             "the YouTube text has problems:\n" + "\n".join(f"- {p}" for p in problems)
         )
     category_id = category_for(book, text, settings)
+    made_for_kids = made_for_kids_for(book)
 
     # 4. the producer's confirmation
     size_mb = video.stat().st_size / (1024 * 1024)
     summary = [
         f"Channel: {channel.title}",
         f"Title: {text['title']}",
-        "Made for kids: yes",
+        f"Made for kids: {'yes' if made_for_kids else 'no'}",
         "Privacy: Private",
         f"Category: {category_id}",
         f"File: {video.name} ({size_mb:.1f} MB)",
@@ -761,6 +773,7 @@ def upload_book(
         compose_description(text["description"], chapters, settings),
         category_id,
         language_for(book, settings),
+        made_for_kids=made_for_kids,
     )
     video_id = api.upload_video(
         client, video, body, settings, on_progress=lambda p: out(f"uploaded {p}%")
@@ -788,7 +801,7 @@ def upload_book(
         text_sha256=text_sha,
         category_id=category_id,
         privacy="private",
-        made_for_kids=True,
+        made_for_kids=made_for_kids,
         warnings=warnings,
         state="uploaded",
         checked_at=None,

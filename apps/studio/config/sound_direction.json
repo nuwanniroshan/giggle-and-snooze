@@ -1,0 +1,18 @@
+{
+  "reuse_threshold": 0.45,
+  "max_sfx_per_page": 3,
+  "max_sfx_per_episode": 18,
+  "max_music_tracks": 5,
+  "max_ambience_per_section": 2,
+  "max_generated_per_book": 8,
+  "sfx_gain_min_db": -12.0,
+  "sfx_gain_max_db": 4.0,
+  "generator": {
+    "backend": "auto",
+    "sample_rate": 48000,
+    "music_seconds": 32.0,
+    "ambience_seconds": 24.0,
+    "sfx_seconds": 2.0,
+    "musicgen_model": "facebook/musicgen-small"
+  }
+}

@@ -177,6 +177,7 @@ def build_image_command(
     reference: Path | None,
     *,
     style_reference: Path | None = None,
+    scene_reference: Path | None = None,
 ) -> list[str]:
     command = [str(binary), *image_codex_flags()]
     ref_notes: list[str] = []
@@ -192,6 +193,17 @@ def build_image_command(
             ref_notes.append(STYLE_REFERENCE_LINE.format(which="the attached image"))
     if reference is not None:
         command += ["-i", str(reference)]
+    if scene_reference is not None:
+        command += ["-i", str(scene_reference)]
+        ref_notes.append(
+            "CRITICAL — SCENE REDRAW REFERENCE (the final attached image): This is a keyframe "
+            "from a movie trailer. FAITHFULLY redraw this exact shot's camera angle, background "
+            "environment, hero/subject pose, action, and lighting in our hand-drawn illustration "
+            "style (bold ink outlines and cel/coloured-pencil shading, NO photorealistic textures "
+            "or watermarks). Seamlessly place our book's characters (matching the character "
+            "continuity reference) into the foreground or side of THIS exact redrawn scene as "
+            "described below so the trailer moment is unmistakably recognizable in our own art style."
+        )
     notes = ("\n\n" + "\n".join(ref_notes)) if ref_notes else ""
     task = (
         "Use the image generation tool to create this picture. Reply with only the absolute "
@@ -313,6 +325,7 @@ def paint_one(
     target: Path,
     *,
     style_reference: Path | None = None,
+    scene_reference: Path | None = None,
     temp_root: Path | None = None,
 ) -> None:
     """Paint one picture; a non-landscape or unreadable result is painted again (up to 3 tries)."""
@@ -324,6 +337,7 @@ def paint_one(
                 reference,
                 target,
                 style_reference=style_reference,
+                scene_reference=scene_reference,
                 temp_root=temp_root,
             )
         except IllustrateError as exc:
@@ -340,6 +354,7 @@ def _paint_once(
     target: Path,
     *,
     style_reference: Path | None = None,
+    scene_reference: Path | None = None,
     temp_root: Path | None = None,
 ) -> None:
     work_parent = _temp_root_for_target(target, temp_root=temp_root)
@@ -350,7 +365,13 @@ def _paint_once(
         work = Path(tmp)
         try:
             result = subprocess.run(
-                build_image_command(binary, prompt, reference, style_reference=style_reference),
+                build_image_command(
+                    binary,
+                    prompt,
+                    reference,
+                    style_reference=style_reference,
+                    scene_reference=scene_reference,
+                ),
                 cwd=work,
                 capture_output=True,
                 text=True,
@@ -554,8 +575,21 @@ def illustrate(
             log(f"  {stem}: kept")
         else:
             log(f"  {stem}: painting...")
+            scene_ref: Path | None = None
+            if stem in pages and pages[stem].get("scene_reference"):
+                rel = str(pages[stem]["scene_reference"]).replace("\\", "/")
+                if not rel.startswith("references/trailer/"):
+                    candidate = folder.parent / rel
+                    if candidate.is_file():
+                        scene_ref = candidate
             painter = paint_cover if stem in TITLED_STEMS and paint_cover else paint
-            painter(binary, prompt, reference, target)
+            if scene_ref is not None and painter is not paint_cover:
+                try:
+                    painter(binary, prompt, reference, target, scene_reference=scene_ref)
+                except TypeError:
+                    painter(binary, prompt, reference, target)
+            else:
+                painter(binary, prompt, reference, target)
             painted.append(stem)
             if plan is not None and stem in pages:
                 outcome = plan(pages[stem])
@@ -618,9 +652,29 @@ def repaint_one(
     backup = target.with_name(target.name + ".bak")
     if target.is_file():
         shutil.copyfile(target, backup)
+    pages = {Path(_page_file(p)).stem: p for p in book["pages"]}
+    scene_ref: Path | None = None
+    if stem in pages and pages[stem].get("scene_reference"):
+        rel = str(pages[stem]["scene_reference"]).replace("\\", "/")
+        if not rel.startswith("references/trailer/"):
+            candidate = folder.parent / rel
+            if candidate.is_file():
+                scene_ref = candidate
     log(f"  {stem}: repainting...")
     try:
-        paint(binary, prompt, repaint_reference(book, folder, stem), target)
+        if scene_ref is not None:
+            try:
+                paint(
+                    binary,
+                    prompt,
+                    repaint_reference(book, folder, stem),
+                    target,
+                    scene_reference=scene_ref,
+                )
+            except TypeError:
+                paint(binary, prompt, repaint_reference(book, folder, stem), target)
+        else:
+            paint(binary, prompt, repaint_reference(book, folder, stem), target)
     except IllustrateError:
         if backup.is_file():
             shutil.copyfile(backup, target)

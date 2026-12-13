@@ -192,6 +192,69 @@ def load_depth_map(folder: BookFolder, page_number: int, expected_size: tuple[in
     return arr
 
 
+def ensure_cover_depth(
+    folder: BookFolder,
+    cover_path: Path,
+    expected_size: tuple[int, int],
+    *,
+    model_root: Path | None = None,
+) -> np.ndarray | None:
+    """Load or estimate & cache a uint8 depth map (H×W) for `cover_path` under `build/depth/`.
+
+    Returns None gracefully if the Depth Anything V2 model is not installed locally or fails.
+    """
+    cover_path = Path(cover_path)
+    if not cover_path.is_file():
+        return None
+    d_dir = depth_dir(folder)
+    png = d_dir / "cover_front.png"
+    meta = d_dir / "cover_front.json"
+    sha = sha256_file(cover_path)
+    w, h = expected_size
+
+    if png.is_file() and meta.is_file():
+        try:
+            info = json.loads(meta.read_text(encoding="utf-8"))
+            if info.get("picture_sha256") == sha and info.get("model") == DEPTH_MODEL_REPO:
+                with Image.open(png) as im:
+                    arr = np.asarray(im.convert("L"), dtype=np.uint8)
+                if arr.shape != (h, w):
+                    arr = cv2.resize(arr, (w, h), interpolation=cv2.INTER_CUBIC)
+                return arr
+        except (OSError, json.JSONDecodeError, UnidentifiedImageError):
+            pass
+
+    model = depth_model_path(model_root)
+    if not model.is_file():
+        return None
+    try:
+        with Image.open(cover_path) as im:
+            rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        depth8 = DepthEstimator(model).estimate(rgb)
+        d_dir.mkdir(parents=True, exist_ok=True)
+        tmp = png.with_suffix(".tmp.png")
+        try:
+            Image.fromarray(depth8, mode="L").save(tmp, format="PNG")
+            tmp.replace(png)
+        finally:
+            tmp.unlink(missing_ok=True)
+        write_atomic(
+            meta,
+            {
+                "picture": cover_path.name,
+                "picture_sha256": sha,
+                "model": DEPTH_MODEL_REPO,
+                "width": int(rgb.shape[1]),
+                "height": int(rgb.shape[0]),
+            },
+        )
+        if depth8.shape != (h, w):
+            depth8 = cv2.resize(depth8, (w, h), interpolation=cv2.INTER_CUBIC)
+        return depth8
+    except (DepthError, OSError, UnidentifiedImageError, RuntimeError):
+        return None
+
+
 @dataclass(frozen=True)
 class DepthOutcome:
     page_number: int

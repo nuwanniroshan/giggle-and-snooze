@@ -38,11 +38,12 @@ from video_pipeline.blueprint import (
     others_for,
 )
 from video_pipeline.characters import LOOK_LENGTH, MAX_CHARACTERS
-from video_pipeline.contract import load_disallowed_terms
+from video_pipeline.contract import DRAMATIZED_STYLE, load_disallowed_terms
 from video_pipeline.drafts import DraftError, DraftStore
 from video_pipeline.episode import MIN_PAGES
 from video_pipeline.episode_tools import write_atomic
 from video_pipeline.library import PROJECT_ROOT, BookFolder
+from video_pipeline.series import series_prompt_block
 from video_pipeline.story_tools import (
     blueprint_check,
     book_errors,
@@ -110,6 +111,38 @@ Use only the story tools.
    commands, stage directions, emotion tags, SSML, or pause durations into the book text.
 6. If submit_book returns errors, fix every error and submit again.
 7. Finish with one short line.
+
+"""
+DRAMA_BOOK_PROMPT = f"""You write a lively, dialogue-driven dramatized short episode (ages 7-15) \
+set in Williams's continuing everyday life on Maple Street.
+Use only the story tools.
+1. The chosen idea is below. Write the episode with at least {MIN_PAGES} pages and at most the page \
+maximum given below.
+2. Each page: "page_number" (1, 2, 3 ... in order), "title" (short), "text" (2 to 5 snappy, \
+natural spoken sentences—mostly lively character dialogue with brief grounded narration beats), \
+"layout" (one of: {LAYOUTS_TEXT}), "prompt" (a vivid visual scene description for an illustrator), \
+"illustration_file" ("page_NN.png" with the page number), and "characters_on_page" (the names, \
+from "characters", of the characters this page shows; [] for a page without them).
+3. Grounded & Real:
+   - Williams is a normal, relatable 12-year-old boy living an everyday life—NOT always a detective.
+   - Stories can be about ANYTHING: real movies/trailers, real history events, real science, a \
+school day, hanging out with friends, a neighborhood mystery, or family life.
+   - REAL TOPICS = REAL FACTS: When the episode talks about a real movie, historical event, or \
+science topic, talk about the ACTUAL movie, real history, or real science. NEVER invent fake \
+superheroes, fake movie villains, or fake historical facts.
+   - Connect the topic naturally to Williams's ongoing everyday life with Jack, Linda, Mom, Dad, \
+Whiskers, and optional friends/teachers.
+4. "characters": include the locked core characters who appear (using their exact names and looks \
+from the Series Bible below), plus any 1-2 new guest characters if the story needs them (total 1 \
+to {MAX_CHARACTERS}, each {{"name", "look"}} with {LOOK_LOW}-{LOOK_HIGH} chars).
+5. Call submit_book with {{"metadata": {{"title", "subtitle", "age_range", "blurb", \
+"dedication"}}, "characters": [...], "pages": [...]}}. Use "Ages 7-15" for age_range.
+6. Keep it family-friendly (no gore, profanity, or graphic violence) while writing smart, funny, \
+relatable dialogue for 7-15 year olds—never baby talk. Open page 1 straight into the moment (no \
+"Welcome to our show" intro). Skip non-word vocalizations like "Shhh" or "Hmm". Do not put stage \
+directions, emotion tags, or SSML into the text.
+7. If submit_book returns errors, fix every error and submit again.
+8. Finish with one short line.
 
 """
 BLUEPRINT_PROMPT = """You design the creative direction for a children's read-aloud picture book video.
@@ -336,8 +369,12 @@ def run_book(root: Path, draft_id: str, provider=None, *, books_dir: Path | None
         return 1
     store.update(draft_id, state="writing", phase="story", attempts=0, problems=[], book=None)
     pages = int(record["pages"])
+    is_drama = record.get("book_style") == DRAMATIZED_STYLE
+    base_prompt = DRAMA_BOOK_PROMPT if is_drama else BOOK_PROMPT
+    series_block = series_prompt_block("williams-life", root) if is_drama else ""
     prompt = (
-        BOOK_PROMPT
+        base_prompt
+        + (series_block + "\n\n" if series_block else "")
         + f"Page maximum: {pages}.\nChosen idea:\n"
         + json.dumps(record["idea"], ensure_ascii=False, indent=2)
     )
