@@ -380,6 +380,47 @@ def apply_ducking(bed: np.ndarray, voice_env: np.ndarray, duck_db: float) -> np.
     return bed * np.power(10.0, gain_db / 20.0)
 
 
+def _prepare_cover_clip_audio(
+    audio: np.ndarray,
+    target_samples: int,
+    sample_rate: int,
+    *,
+    target_rms_dbfs: float = -14.0,
+    max_peak: float = 0.72,
+    fade_in_s: float = 0.12,
+    fade_out_s: float = 0.55,
+) -> np.ndarray:
+    """Level, trim/pad, and smoothly fade a cover video clip's native opening soundtrack."""
+    arr = np.asarray(audio, dtype=np.float64)
+    if arr.size == 0 or target_samples <= 0:
+        return np.zeros(max(0, target_samples), dtype=np.float64)
+    if len(arr) > target_samples:
+        arr = arr[:target_samples].copy()
+    elif len(arr) < target_samples:
+        padded = np.zeros(target_samples, dtype=np.float64)
+        padded[: len(arr)] = arr
+        arr = padded
+    else:
+        arr = arr.copy()
+
+    rms = float(np.sqrt(np.mean(arr * arr)))
+    if rms > 1e-6:
+        target_rms = 10 ** (target_rms_dbfs / 20.0)
+        gain = min(target_rms / rms, 4.0)
+        arr *= gain
+    peak = float(np.max(np.abs(arr)))
+    if peak > max_peak and peak > 0:
+        arr *= max_peak / peak
+
+    fi = min(round(fade_in_s * sample_rate), target_samples // 3)
+    if fi > 1:
+        arr[:fi] *= np.linspace(0.0, 1.0, fi)
+    fo = min(round(fade_out_s * sample_rate), target_samples // 2)
+    if fo > 1:
+        arr[-fo:] *= np.linspace(1.0, 0.0, fo)
+    return arr
+
+
 def mix_master(
     sections: list[Section],
     tracks: dict[str, np.ndarray],
@@ -388,6 +429,7 @@ def mix_master(
     sample_rate: int,
     ambience: np.ndarray | None = None,
     beds: object | None = None,
+    cover_clip_audio: tuple[float, float, np.ndarray] | None = None,
 ) -> np.ndarray:
     """The episode's mono float32 audio, exactly as long as the video.
 
@@ -451,5 +493,11 @@ def mix_master(
         if len(ambience) != length:
             raise ValueError(f"ambience bed has {len(ambience)} samples, the mix has {length}")
         mix += np.asarray(ambience, dtype=np.float64)
+    if cover_clip_audio is not None:
+        c_start_s, c_end_s, c_samples = cover_clip_audio
+        i0 = max(0, round(c_start_s * sample_rate))
+        i1 = min(length, round(c_end_s * sample_rate))
+        if i1 > i0:
+            mix[i0:i1] += _prepare_cover_clip_audio(c_samples, i1 - i0, sample_rate)
     limit_peaks(mix, 10 ** (cfg.audio.peak_dbfs / 20), cfg.audio.limiter_ms, sample_rate)
     return mix.astype(np.float32)

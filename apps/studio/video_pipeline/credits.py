@@ -21,7 +21,7 @@ from video_pipeline.library import PROJECT_ROOT
 if TYPE_CHECKING:
     from video_pipeline.timeline import RenderConfig
 
-COVER_OPEN_SECONDS = 5.5
+COVER_OPEN_SECONDS = 4.0
 LOGO_OPEN_SECONDS = COVER_OPEN_SECONDS  # backwards-compatible alias
 TITLE_CARD_SECONDS = 3.8
 CAST_BEAT_SECONDS = 3.2
@@ -1834,8 +1834,12 @@ def render_credits_clip(
     beats = build_credit_beats(book, script)
     beat_frames = [max(1, round(b.duration_s * fps)) for b in beats]
     if total_frames_override is not None and beat_frames:
-        diff = total_frames_override - sum(beat_frames)
-        beat_frames[-1] = max(1, beat_frames[-1] + diff)
+        current_total = sum(beat_frames)
+        if current_total > 0 and total_frames_override > 0:
+            scale = total_frames_override / current_total
+            beat_frames = [max(1, round(f * scale)) for f in beat_frames]
+            diff = total_frames_override - sum(beat_frames)
+            beat_frames[-1] = max(1, beat_frames[-1] + diff)
 
     sky = _GraphicNovelSkyAnimator((w, h), palette, seed=101)
 

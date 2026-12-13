@@ -1,0 +1,43 @@
+{
+  "series_id": "detective-williams",
+  "title": "Detective Williams",
+  "age_range": "Ages 7-15",
+  "book_style": "dramatized",
+  "made_for_kids": false,
+  "include_credits": false,
+  "intro_seconds": 2.5,
+  "allow_guest_characters": true,
+  "style_prompt_prefix": "Crisp graphic-novel colored-pencil and fine-liner ink illustration for ages 7-15, royal indigo, marigold gold, magenta orchid, chartreuse leaf and alabaster paper palette, expressive dynamic characters, rich lighting, American Maple Street suburban and cinematic action details.",
+  "characters": [
+    {
+      "name": "Williams",
+      "look": "An energetic twelve-year-old boy with messy dark brown hair, round tortoiseshell glasses, a mustard-ochre tweed jacket over a striped shirt, and a pocket detective notebook.",
+      "actor_key": "char_hero_boy"
+    },
+    {
+      "name": "Linda",
+      "look": "Williams's sharp-witted twelve-year-old cousin with dark braids tied in brick-coral ribbons, bright clever eyes, a cream cardigan, and a sneaky smile.",
+      "actor_key": "char_hero_girl"
+    },
+    {
+      "name": "Jack",
+      "look": "Williams's cheeky eight-year-old younger brother with tousled brown hair, freckles, a sage-moss hoodie, and a mischievous wide grin.",
+      "actor_key": "char_playful"
+    },
+    {
+      "name": "Mom",
+      "look": "A warm, practical mother with shoulder-length chestnut hair, a soft teal sweater, and an expressive no-nonsense posture.",
+      "actor_key": "char_gentle_adult"
+    },
+    {
+      "name": "Dad",
+      "look": "A friendly, busy father with short brown hair, rolled-up denim shirt sleeves, and rectangular glasses perched on his nose.",
+      "actor_key": "char_elder"
+    },
+    {
+      "name": "Whiskers",
+      "look": "A plump neighborhood ginger tabby cat with white paws, a notched ear, and bright amber eyes.",
+      "actor_key": null
+    }
+  ]
+}

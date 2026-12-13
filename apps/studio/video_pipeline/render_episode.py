@@ -58,6 +58,7 @@ from video_pipeline.frames import (
     PAGE_TURN_FILE,
     PictureError,
     SoundError,
+    _decode_with_ffmpeg,
     _read_cache,
     canvas_parts,
     compose_canvas,
@@ -193,6 +194,45 @@ def animated_section_filtergraph(section: Section, caption_count: int, cfg: Rend
     return _graph_with_tail(f"[0:v]{_to_bt709_yuv(cfg.width, cfg.height)}[base]", section, cfg)
 
 
+def video_clip_section_filtergraph(
+    section: Section,
+    caption_count: int,
+    cfg: RenderConfig,
+    *,
+    clip_frames: int | None = None,
+    has_tail_still: bool = False,
+) -> str:
+    """A hero video-clip section's filtergraph: plays input 0 once cleanly (no hard loop jump),
+    then if the page narration continues past the clip, seamlessly applies a gentle 2.5D-style
+    push-in zoompan on the clip's last frame (input `caption_count + 1`) starting at z=1.0."""
+    _check_caption_count(section, caption_count)
+    w, h, fps = cfg.width, cfg.height, cfg.fps
+    if has_tail_still and clip_frames is not None and 0 < clip_frames < section.frames:
+        rem = section.frames - clip_frames
+        tail_idx = caption_count + 1
+        denom = max(1, rem - 1)
+        z_expr = f"1+0.06*(on/{denom})"
+        x_expr = "iw/2-(iw/zoom/2)"
+        y_expr = "ih/2-(ih/zoom/2)"
+        head = (
+            f"[0:v]scale={w}:{h}:flags=lanczos:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},fps={fps},trim=end_frame={clip_frames},"
+            f"setpts=PTS-STARTPTS,{_to_bt709_yuv(w, h)}[vhead];\n"
+            f"[{tail_idx}:v]scale={w}:{h}:flags=lanczos:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},{_to_bt709_yuv(cfg.upscale * w, cfg.upscale * h)},"
+            f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':d={rem}:s={w}x{h}:fps={fps},"
+            f"setpts=PTS-STARTPTS[vtail];\n"
+            f"[vhead][vtail]concat=n=2:v=1:a=0[base]"
+        )
+    else:
+        head = (
+            f"[0:v]scale={w}:{h}:flags=lanczos:force_original_aspect_ratio=increase,"
+            f"crop={w}:{h},fps={fps},tpad=stop_mode=clone:stop_duration=120,"
+            f"setpts=PTS-STARTPTS,{_to_bt709_yuv(w, h)}[base]"
+        )
+    return _graph_with_tail(head, section, cfg)
+
+
 def _check_caption_count(section: Section, caption_count: int) -> None:
     if caption_count != len(section.captions):
         raise ValueError(
@@ -216,7 +256,13 @@ def _graph_with_tail(head: str, section: Section, cfg: RenderConfig) -> str:
         label = f"v{index}"
     tail: list[str] = []
     fade = section.camera.fade_out_frames
-    if section.kind == "outro" and fade > 0:
+    if section.kind in ("cover_open", "logo_open") and section.frames > 1:
+        dur_s = section.frames / fps
+        fade_s = min(0.5, dur_s / 4.0)
+        if fade_s > 0:
+            tail.append(f"fade=t=in:st=0:d={_sec(fade_s)}")
+            tail.append(f"fade=t=out:st={_sec(max(0.0, dur_s - fade_s))}:d={_sec(fade_s)}")
+    elif section.kind == "outro" and fade > 0:
         start = (section.frames - fade) / fps
         tail.append(f"fade=t=out:st={_sec(start)}:d={_sec(fade / fps)}")
     tail.append(_OUTPUT_FORMAT)
@@ -282,6 +328,90 @@ def animated_section_command(
         str(out_path),
     ]
     return cmd
+
+
+def video_clip_section_command(
+    section: Section,
+    video_clip: Path,
+    caption_pngs: Sequence[Path],
+    script_path: Path,
+    out_path: Path,
+    cfg: RenderConfig,
+    *,
+    tail_still: Path | None = None,
+) -> list[str]:
+    """FFmpeg arguments rendering a section backed by a style-locked hero MP4 clip played once,
+    optionally followed by a smooth zoompan on `tail_still` (the clip's last frame)."""
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video_clip)]
+    for caption in caption_pngs:
+        cmd += _input_still(caption, cfg.fps)
+    if tail_still is not None:
+        cmd += _input_still(tail_still, cfg.fps)
+    cmd += [
+        "-filter_complex_script",
+        str(script_path),
+        "-map",
+        "[vout]",
+        "-frames:v",
+        str(section.frames),
+        *ENCODE_ARGS(cfg),
+        str(out_path),
+    ]
+    return cmd
+
+
+def _video_clip_frames(video_clip: Path, fps: int) -> int | None:
+    """Return the frame count of `video_clip` at `fps`, or None if duration cannot be probed."""
+    try:
+        info = probe(video_clip)
+    except RenderError:
+        return None
+    dur_raw = (info.get("format") or {}).get("duration")
+    if dur_raw is None:
+        for stream in info.get("streams") or []:
+            if stream.get("codec_type") == "video" and stream.get("duration") is not None:
+                dur_raw = stream["duration"]
+                break
+    try:
+        dur = float(dur_raw)
+    except (TypeError, ValueError):
+        return None
+    if dur <= 0:
+        return None
+    return max(1, int(round(dur * fps)))
+
+
+def _cover_video_clip(folder: BookFolder, section: Section) -> Path | None:
+    """Return `<book>/clips/cover_front.mp4` when a cached cover title video clip exists."""
+    if section.kind not in ("cover_open", "logo_open"):
+        return None
+    cand = folder.folder / "clips" / "cover_front.mp4"
+    if cand.is_file() and cand.stat().st_size > 0:
+        return cand
+    return None
+
+
+def _extract_cover_clip_audio(video_clip: Path, sample_rate: int) -> np.ndarray | None:
+    """Extract mono float32 native audio from `video_clip` if it has a non-silent audio stream."""
+    try:
+        info = probe(video_clip)
+    except RenderError:
+        return None
+    has_audio = any(
+        stream.get("codec_type") == "audio" for stream in (info.get("streams") or [])
+    )
+    if not has_audio:
+        return None
+    try:
+        samples = _decode_with_ffmpeg(video_clip, sample_rate)
+    except (SoundError, OSError, RenderError):
+        return None
+    if samples.size == 0:
+        return None
+    rms = float(np.sqrt(np.mean(samples.astype(np.float64) ** 2)))
+    if rms <= 1e-4:
+        return None
+    return samples
 
 
 def transition_command(
@@ -755,9 +885,41 @@ def _render_section(
     run: Runner,
     frame_run: FrameRunner = run_ffmpeg_frames,
     anim: PageAnimation | None = None,
+    video_clip: Path | None = None,
 ) -> None:
-    """Render one section clip: the still canvas through zoompan, or, given `anim`, the animated
-    frames piped through `frame_run` with the same captions, tail and encoding."""
+    """Render one section clip: a hero MP4 clip when `video_clip` is given, the animated frames
+    piped through `frame_run` when `anim` is given, or the still canvas through zoompan."""
+    if video_clip is not None:
+        work.mkdir(parents=True, exist_ok=True)
+        captions = _render_captions(section, work, cfg)
+        clip_frames = _video_clip_frames(video_clip, cfg.fps)
+        tail_still: Path | None = None
+        if clip_frames is not None and 0 < clip_frames < section.frames:
+            tail_still = work / "clip_last.png"
+            run(
+                frame_grab_command(video_clip, tail_still, last=True),
+                f"grab last frame of clip {section.name}",
+            )
+        graph = work / "graph.txt"
+        graph.write_text(
+            video_clip_section_filtergraph(
+                section,
+                len(captions),
+                cfg,
+                clip_frames=clip_frames,
+                has_tail_still=tail_still is not None,
+            ),
+            encoding="utf-8",
+        )
+        _run_to(
+            run,
+            lambda out: video_clip_section_command(
+                section, video_clip, captions, graph, out, cfg, tail_still=tail_still
+            ),
+            clip,
+            f"section {section.name}",
+        )
+        return
     if anim is not None:
         if anim.frames != section.frames:
             raise ValueError(f"animation has {anim.frames} frames, section {section.frames}")
@@ -830,6 +992,8 @@ class _Inputs:
     book: dict | None = None
     script: dict | None = None
     logo_path: Path | None = None
+    video_clips: dict[str, Path] = field(default_factory=dict)
+    cover_clip_audio: tuple[float, float, np.ndarray] | None = None
 
 
 def _check_overrides(script: dict, cfg: RenderConfig) -> None:
@@ -934,15 +1098,49 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
     )
     intro_clip = _channel_intro_file(cfg, Path(root))
     logo_path = ep_credits.resolve_logo_path(Path(root), cfg.channel_logo) if is_dramatized else None
-    cover_open_frames = (
-        round(ep_credits.COVER_OPEN_SECONDS * cfg.fps)
-        if is_dramatized
-        else None
+    raw_intro_s = book.get("metadata", {}).get("intro_seconds")
+    intro_seconds = (
+        float(raw_intro_s)
+        if isinstance(raw_intro_s, (int, float)) and not isinstance(raw_intro_s, bool) and raw_intro_s >= 0
+        else ep_credits.COVER_OPEN_SECONDS
+    )
+    cover_open_frames: int | None = None
+    if is_dramatized:
+        if intro_seconds <= 0:
+            cover_open_frames = 0
+        else:
+            cover_clip_cand = folder.folder / "clips" / "cover_front.mp4"
+            probed_frames = (
+                _video_clip_frames(cover_clip_cand, cfg.fps)
+                if cover_clip_cand.is_file() and cover_clip_cand.stat().st_size > 0
+                else None
+            )
+            cover_spec = book.get("metadata", {}).get("cover_video_clip")
+            spec_dur = (
+                float(cover_spec["duration_seconds"])
+                if isinstance(cover_spec, dict)
+                and isinstance(cover_spec.get("duration_seconds"), (int, float))
+                and not isinstance(cover_spec.get("duration_seconds"), bool)
+                and cover_spec["duration_seconds"] > 0
+                else None
+            )
+            if probed_frames is not None and probed_frames > 0:
+                cover_open_frames = probed_frames
+            elif spec_dur is not None:
+                cover_open_frames = round(spec_dur * cfg.fps)
+            else:
+                cover_open_frames = round(intro_seconds * cfg.fps)
+    include_credits = bool(
+        script.get("include_credits") or book.get("metadata", {}).get("include_credits")
     )
     credits_frames = (
-        round(ep_credits.credits_duration_seconds(book, script, cfg.width, cfg.height, Path(root)) * cfg.fps)
-        if is_dramatized
-        else None
+        round(
+            ep_credits.credits_duration_seconds(book, script, cfg.width, cfg.height, Path(root))
+            * timeline.CLOSING_SCENE_SCALE
+            * cfg.fps
+        )
+        if is_dramatized and include_credits
+        else (0 if is_dramatized else None)
     )
     try:
         sections = build_sections(
@@ -961,6 +1159,7 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
     still_notes = cover_notes + camera_notes + still_notes
     logo_sha = sha256_file(logo_path) if logo_path is not None and logo_path.is_file() else ""
     keys, still_keys = [], []
+    video_clips: dict[str, Path] = {}
     story_art_shas = [
         picture_sha[f"page_{int(p['page_number']):02d}"]
         for p in sorted(book["pages"], key=lambda p: int(p["page_number"]))
@@ -979,6 +1178,14 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
                 "w": cfg.width,
                 "h": cfg.height,
             })
+            vclip = _cover_video_clip(folder, s)
+            if vclip is not None:
+                video_clips[s.name] = vclip
+                key = _digest({
+                    "base": key,
+                    "video_clip_sha256": sha256_file(vclip),
+                    "clip_mode": "cover_video_clip_v1",
+                })
             still_keys.append(key)
             keys.append(key)
             continue
@@ -1007,6 +1214,14 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
         keys.append(animated_key(key, el, cfg.animation) if el and el.animated else key)
     trans_keys = [transition_key(a, b, cfg) for a, b in zip(keys, keys[1:], strict=False)]
     paths = VideoPaths(folder.build_dir / "video")
+    cover_clip_audio: tuple[float, float, np.ndarray] | None = None
+    sec_times = section_times(sections, cfg)
+    for s, (t_start, t_end) in zip(sections, sec_times, strict=True):
+        if s.kind in ("cover_open", "logo_open") and s.name in video_clips:
+            extracted = _extract_cover_clip_audio(video_clips[s.name], sample_rate)
+            if extracted is not None:
+                cover_clip_audio = (t_start, t_end, extracted)
+            break
     cues = _load_ambience(
         script,
         sections,
@@ -1015,6 +1230,7 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
         timings=timings,
         user_library_root=folder.sound_library_dir,
         book=book,
+        skip_cover_open_audio=cover_clip_audio is not None,
     )
     ambience_key = [
         [c.sound.name, sha256_file(c.sound.file), c.start, c.end, c.gain_db] for c in cues
@@ -1043,6 +1259,8 @@ def _load_inputs(folder: BookFolder, root: Path) -> _Inputs:
         book=book,
         script=script,
         logo_path=logo_path,
+        video_clips=video_clips,
+        cover_clip_audio=cover_clip_audio,
     )
 
 
@@ -1491,6 +1709,8 @@ def _dramatized_bookend_sfx_cues(
     cfg: RenderConfig,
     root: Path,
     library: sound_library.Library,
+    *,
+    skip_cover_open: bool = False,
 ) -> list[Cue]:
     """Automatic cinematic SFX cues for dramatized cover-open reveal and per-card movie credits."""
     if script.get("style") != "dramatized":
@@ -1511,6 +1731,8 @@ def _dramatized_bookend_sfx_cues(
 
     for section, (start, end) in zip(sections, times, strict=True):
         if section.kind in ("cover_open", "logo_open"):
+            if skip_cover_open:
+                continue
             if reveal_sfx is not None:
                 t_in = min(end, start + 0.55)
                 out.append(Cue(reveal_sfx, t_in, min(end, t_in + 2.5), gain_db=-4.5))
@@ -1535,6 +1757,110 @@ def _dramatized_bookend_sfx_cues(
     return out
 
 
+def _pick_music(library: sound_library.Library, names: Sequence[str]):
+    for name in names:
+        clean = str(name or "").strip().lower()
+        if not clean:
+            continue
+        snd = library.sounds.get(clean)
+        if snd is not None and snd.kind == "music" and snd.file.is_file():
+            return snd
+    return None
+
+
+def _dramatized_closing_music_cues(
+    book: dict | None,
+    script: dict,
+    sections: list[Section],
+    times: list[tuple[float, float]],
+    library: sound_library.Library,
+    existing_cues: Sequence[Cue],
+) -> list[Cue]:
+    """Ensure dramatized episodes have warm ending music across their closing scene (either the
+    final story page when `include_credits` is false, or the `credits` section when enabled)."""
+    if script.get("style") != "dramatized" or not sections:
+        return []
+    close_start, close_end = times[-1]
+    if close_end <= close_start:
+        return []
+    has_closing_music = any(
+        c.sound.kind == "music" and c.end > close_start and c.start < close_end
+        for c in existing_cues
+    )
+    if has_closing_music:
+        return []
+    meta = (book or {}).get("metadata") or {}
+    outro_block = script.get("outro") if isinstance(script.get("outro"), dict) else {}
+    preferred = [
+        meta.get("closing_music"),
+        outro_block.get("music"),
+        "credits_theme",
+        "piano_calm",
+        "music_box",
+    ]
+    music = _pick_music(library, [str(n) for n in preferred if n])
+    if music is None:
+        return []
+    return [Cue(music, close_start, close_end)]
+
+
+def _dramatized_opening_music_cues(
+    book: dict | None,
+    script: dict,
+    sections: list[Section],
+    times: list[tuple[float, float]],
+    library: sound_library.Library,
+    existing_cues: Sequence[Cue],
+) -> list[Cue]:
+    """Ensure dramatized cover-open has opening title music when not backed by clip native audio."""
+    if script.get("style") != "dramatized" or not sections:
+        return []
+    cover_window: tuple[float, float] | None = None
+    for section, (start, end) in zip(sections, times, strict=True):
+        if section.kind in ("cover_open", "logo_open") and end > start:
+            cover_window = (start, end)
+            break
+    if cover_window is None:
+        return []
+    c_start, c_end = cover_window
+    has_opening_music = any(
+        c.sound.kind == "music" and c.end > c_start and c.start < c_end for c in existing_cues
+    )
+    if has_opening_music:
+        return []
+    meta = (book or {}).get("metadata") or {}
+    intro_block = script.get("intro") if isinstance(script.get("intro"), dict) else {}
+    first_page_music = (
+        script["pages"][0].get("music")
+        if script.get("pages") and isinstance(script["pages"][0], dict)
+        else None
+    )
+    preferred = [
+        meta.get("opening_music"),
+        intro_block.get("music"),
+        first_page_music,
+        "credits_theme",
+        "whimsical_pizzicato",
+        "piano_calm",
+        "music_box",
+    ]
+    music = _pick_music(library, [str(n) for n in preferred if n])
+    if music is None:
+        return []
+    return [Cue(music, c_start, c_end)]
+
+
+def _trim_cues_past_window(cues: list[Cue], win_start: float, win_end: float) -> list[Cue]:
+    """Keep cues from overlapping `[win_start, win_end]` when cover-open supplies its own audio."""
+    out: list[Cue] = []
+    for cue in cues:
+        if cue.end <= win_start or cue.start >= win_end:
+            out.append(cue)
+        elif cue.end > win_end:
+            out.append(Cue(cue.sound, win_end, cue.end, gain_db=cue.gain_db))
+    return out
+
+
 def _load_ambience(
     script: dict,
     sections: list[Section],
@@ -1544,6 +1870,7 @@ def _load_ambience(
     timings: dict[str, dict] | None = None,
     user_library_root: Path | None = None,
     book: dict | None = None,
+    skip_cover_open_audio: bool = False,
 ) -> list:
     """The ambience, music, and timed spot-SFX cues (spec 007 + 034). The library is touched only
     when the script has an `ambience`, `music`, or `sfx_cues` field (or is dramatized with
@@ -1570,7 +1897,19 @@ def _load_ambience(
         timings=timings,
         lead_in=cfg.lead_in,
     )
-    cues.extend(_dramatized_bookend_sfx_cues(book, script, sections, times, cfg, root, library))
+    if skip_cover_open_audio:
+        for section, (start, end) in zip(sections, times, strict=True):
+            if section.kind in ("cover_open", "logo_open") and end > start:
+                cues = _trim_cues_past_window(cues, start, end)
+                break
+    else:
+        cues.extend(_dramatized_opening_music_cues(book, script, sections, times, library, cues))
+    cues.extend(
+        _dramatized_bookend_sfx_cues(
+            book, script, sections, times, cfg, root, library, skip_cover_open=skip_cover_open_audio
+        )
+    )
+    cues.extend(_dramatized_closing_music_cues(book, script, sections, times, library, cues))
     missing = sorted({c.sound.name for c in cues if not c.sound.file.is_file()})
     if missing:
         raise RenderError(f"sound file missing: {', '.join(missing)}")
@@ -1780,24 +2119,38 @@ def render_video(
                 else:
                     meta.unlink(missing_ok=True)
                     if section.kind in ("cover_open", "logo_open"):
-                        fallback_title = str(
-                            (inputs.book or {}).get("metadata", {}).get("title") or ""
-                        )
-                        cover_file = pictures.files.get(section.picture)
-                        cover_depth = (
-                            ensure_cover_depth(folder, cover_file, (cfg.width, cfg.height))
-                            if cover_file is not None
-                            else None
-                        )
-                        ep_credits.render_cover_open_clip(
-                            cover_file,
-                            clip,
-                            cfg,
-                            Path(root),
-                            duration_s=section.frames / cfg.fps,
-                            fallback_title=fallback_title,
-                            depth_map=cover_depth,
-                        )
+                        cover_vclip = inputs.video_clips.get(section.name)
+                        if cover_vclip is not None:
+                            _render_section(
+                                section,
+                                pictures.files.get(section.picture) or cover_vclip,
+                                clip,
+                                paths.frames / section.name,
+                                cfg,
+                                work.run,
+                                work.frame_run,
+                                anim=None,
+                                video_clip=cover_vclip,
+                            )
+                        else:
+                            fallback_title = str(
+                                (inputs.book or {}).get("metadata", {}).get("title") or ""
+                            )
+                            cover_file = pictures.files.get(section.picture)
+                            cover_depth = (
+                                ensure_cover_depth(folder, cover_file, (cfg.width, cfg.height))
+                                if cover_file is not None
+                                else None
+                            )
+                            ep_credits.render_cover_open_clip(
+                                cover_file,
+                                clip,
+                                cfg,
+                                Path(root),
+                                duration_s=section.frames / cfg.fps,
+                                fallback_title=fallback_title,
+                                depth_map=cover_depth,
+                            )
                     else:
                         story_art_paths = [
                             pictures.files[f"page_{int(p['page_number']):02d}"]
@@ -1868,7 +2221,15 @@ def render_video(
         beds = _render_beds(inputs, decoded)
         write_wav_atomic(
             master,
-            mix_master(sections, tracks, page_turn, cfg, sample_rate, beds=beds),
+            mix_master(
+                sections,
+                tracks,
+                page_turn,
+                cfg,
+                sample_rate,
+                beds=beds,
+                cover_clip_audio=inputs.cover_clip_audio,
+            ),
             sample_rate,
         )
         list_file = paths.root / "concat.txt"
@@ -1963,22 +2324,26 @@ def _ensure_section(
     still_key: str,
     el: PageEligibility | None,
     picture: Path,
+    video_clip: Path | None = None,
 ) -> tuple[str, str | None, str]:
-    """Reuse the section clip in `sections/` when its key matches, else render it (animated when
-    `el` says so) and record its key. Returns "reused" or "rendered", why an animated page fell
-    back to still (None when it did not) and the key the clip is recorded under: `still_key`
-    after a fallback, else `key`."""
+    """Reuse the section clip in `sections/` when its key matches, else render it (from a hero
+    `video_clip`, or animated when `el` says so) and record its key. Returns "reused" or
+    "rendered", why an animated page fell back to still (None when it did not) and the key the
+    clip is recorded under: `still_key` after a fallback, else `key`."""
     paths = work.paths
     clip = paths.sections / f"{section.name}.mp4"
     meta = paths.sections / f"{section.name}.json"
     if _reusable(clip, meta, key, work.force):
         return "reused", None, key
     meta.unlink(missing_ok=True)
-    anim, fallback = _load_animation(work, section, el, picture)
-    if fallback is not None:
-        key = still_key
-        if work.on_progress and el is not None and el.plan is not None:
-            work.on_progress(f"page {el.plan.page_number:02d}", f"still – {fallback}")
+    if video_clip is not None:
+        anim, fallback = None, None
+    else:
+        anim, fallback = _load_animation(work, section, el, picture)
+        if fallback is not None:
+            key = still_key
+            if work.on_progress and el is not None and el.plan is not None:
+                work.on_progress(f"page {el.plan.page_number:02d}", f"still – {fallback}")
     _render_section(
         section,
         picture,
@@ -1988,6 +2353,7 @@ def _ensure_section(
         work.run,
         work.frame_run,
         anim,
+        video_clip=video_clip,
     )
     write_atomic(meta, {"key": key, "frames": section.frames, "picture": str(picture)})
     return "rendered", fallback, key

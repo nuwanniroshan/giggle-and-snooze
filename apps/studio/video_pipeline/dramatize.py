@@ -295,6 +295,47 @@ def _split_page_into_lines(
     return lines
 
 
+_WORD_AGES: dict[str, int] = {
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+}
+_NUM_AGE_RE = re.compile(r"\b(\d{1,2})\s*[-\s]?\s*year[-\s]?old\b|\bage\s+(\d{1,2})\b", re.IGNORECASE)
+_WORD_AGE_RE = re.compile(
+    r"\b(" + "|".join(_WORD_AGES) + r")\s*[-\s]?\s*year[-\s]?old\b",
+    re.IGNORECASE,
+)
+
+
+def infer_character_age(*texts: str) -> int | None:
+    """Extract an integer character age from descriptions like '12-year-old' or 'eight-year-old'."""
+    for text in texts:
+        if not text:
+            continue
+        m = _NUM_AGE_RE.search(text)
+        if m:
+            raw = m.group(1) or m.group(2)
+            if raw:
+                return int(raw)
+        mw = _WORD_AGE_RE.search(text)
+        if mw:
+            return _WORD_AGES.get(mw.group(1).lower())
+    return None
+
+
 def _apply_voice_override(base: dict, override: dict, voice_actors: dict) -> dict:
     """Merge producer-tuned voice settings from `book.json` (`metadata.character_voices`)."""
     merged = dict(base)
@@ -304,10 +345,15 @@ def _apply_voice_override(base: dict, override: dict, voice_actors: dict) -> dic
         merged.update(preset)
         merged["name"] = base.get("name", preset.get("name", ""))
         merged["actor_key"] = actor_key
-    for str_key in ("voice", "actor"):
+    for str_key in ("voice", "actor", "openai_voice", "gemini_voice", "description", "behavior"):
         val = override.get(str_key)
         if isinstance(val, str) and val.strip():
             merged[str_key] = val.strip()
+    raw_age = override.get("age")
+    if isinstance(raw_age, int | float) and not isinstance(raw_age, bool) and raw_age > 0:
+        merged["age"] = int(round(raw_age))
+    elif isinstance(raw_age, str) and raw_age.strip():
+        merged["age"] = raw_age.strip()
     for num_key in ("speed", "pitch_semitones", "sentence_pause", "clause_pause"):
         val = override.get(num_key)
         if isinstance(val, int | float) and not isinstance(val, bool):
@@ -322,9 +368,13 @@ def _apply_voice_override(base: dict, override: dict, voice_actors: dict) -> dic
 
 
 def cast_book_characters(book: dict, voice_actors: dict) -> tuple[dict[str, dict], dict[str, str]]:
-    """Assign each book character a distinct predefined voice actor, honoring `metadata.character_voices`."""
+    """Assign each book character a distinct predefined voice actor, honoring series defaults and `metadata.character_voices`."""
+    from video_pipeline.series import series_voice_overrides
+
+    overrides: dict[str, dict] = {
+        k.strip().lower(): v for k, v in series_voice_overrides(book).items() if isinstance(v, dict)
+    }
     raw_overrides = book.get("metadata", {}).get("character_voices")
-    overrides: dict[str, dict] = {}
     if isinstance(raw_overrides, dict):
         for k, v in raw_overrides.items():
             if isinstance(v, dict):
@@ -363,6 +413,12 @@ def cast_book_characters(book: dict, voice_actors: dict) -> tuple[dict[str, dict
         if ov:
             base = _apply_voice_override(base, ov, voice_actors)
             base["name"] = char_name
+        if "age" not in base:
+            inferred = infer_character_age(char_desc, str(base.get("behavior") or ""))
+            if inferred is not None:
+                base["age"] = inferred
+        if char_desc and not base.get("behavior"):
+            base["behavior"] = char_desc
         cast[speaker_key] = base
 
     if not char_to_speaker and any(_QUOTE_RE.search(str(p.get("text", ""))) for p in book["pages"]):
@@ -458,26 +514,33 @@ def build_dramatize_prompt(
             f"  Scene: {p.get('scene_description', '')}"
         )
     allowed_feelings = ", ".join(feelings)
+    age_label = meta.get("age_range") or meta.get("target_age") or "Ages 7-15"
     return (
-        "You are an award-winning children's audio-drama director adapting a picture book into a "
-        "warm, cinematic multi-character voice script.\n\n"
-        f"Book: {meta['title']}\n"
-        f"Target age: {meta.get('target_age', '3-7')}\n\n"
+        "You are an award-winning audio-drama director adapting an illustrated episode into a "
+        "lively, natural, cinematic multi-character voice script.\n\n"
+        f"Episode: {meta['title']}\n"
+        f"Target audience: {age_label}\n\n"
         "Predefined voice cast (use ONLY these speaker keys):\n"
         + "\n".join(cast_lines)
         + "\n\nStory pages:\n"
         + "\n".join(page_blocks)
         + "\n\nDirection rules:\n"
-        "1. Start Page 1 with `storyteller` setting the scene warmly, then let the characters on each page "
-        "speak their dialogue freely in natural, expressive exchanges (2–5 lines per page).\n"
-        "2. Characters should talk directly to each other in their own voices—do NOT leave stiff narration tags "
-        "like 'called Mom.' or 'giggled Linda.' after a character already spoke.\n"
-        "3. Stay 100% faithful to each page's events: NO spoilers from later pages, NO invented plot twists.\n"
-        "4. Give EVERY line an expressive `emotion` from: " + allowed_feelings + ".\n"
-        "5. Give EVERY line a natural `pause_after` in seconds (0.25 to 1.1): shorter (0.3–0.45) for lively "
-        "back-and-forth banter, longer (0.6–0.9) after surprises, whispers, or cozy sleepy moments.\n"
+        "1. ALWAYS start Page 1 with a short, warm, engaging 1-sentence Narrator (`storyteller`) "
+        "line that sets the scene before the first character speaks. After that, let the characters "
+        "talk like real kids, teens, and family members in snappy, natural exchanges (2–5 lines per "
+        "page), using `storyteller` for brief, expressive scene bridges.\n"
+        "2. Characters must talk directly to each other in their own voices—NEVER leave stiff "
+        "storybook narration tags like 'called Mom.' or 'giggled Linda.' after a character spoke.\n"
+        "3. Stay 100% faithful to each page's events and any real-world facts (movies, history, "
+        "science): NO spoilers from later pages, NO invented fake lore or fake facts.\n"
+        "4. Give EVERY line a lively, expressive `emotion` from: " + allowed_feelings + ". "
+        "Avoid flat `'neutral'` on both Narrator and character lines—use `'curious'`, `'happy'`, "
+        "`'excited'`, `'surprised'`, `'calm'`, or `'whisper'` so every voice sounds full of feeling.\n"
+        "5. Give EVERY line a natural `pause_after` in seconds (0.45 to 1.25): natural conversational "
+        "beats (0.45–0.65) for back-and-forth banter, longer beats (0.75–1.15) after questions, "
+        "surprises, big reveals, or when handing off between Narrator and characters.\n"
         "6. Write natural spoken rhythm with punctuation (commas, em-dashes `—`, ellipses `...`, `!`, `?`) "
-        "so the voice actors sound warm, alive, and human—never robotic or stiff.\n"
+        "so the voice actors sound alive, witty, and human—never robotic or babyish.\n"
         "7. Every character who appears on a page and speaks must use their own assigned speaker key.\n\n"
         "Call `save_dramatized_script` with `{pages: [{page_number, lines: [{speaker, role, text, emotion, pause_after}]}]}` "
         "where `role` is `'narration'` for `storyteller` and `'dialogue'` for character speakers."
@@ -588,6 +651,10 @@ class DramatizeTools:
         if len(self.cast) > 2 and len(dialogue_speakers) < 2:
             errors.append(
                 "at least 2 distinct character voices must speak dialogue across the book"
+            )
+        if pages_out and pages_out[0]["lines"] and pages_out[0]["lines"][0]["speaker"] != "storyteller":
+            errors.append(
+                "page 1 must start with a brief Narrator ('storyteller') line to open the story"
             )
         if errors:
             return {"saved": False, "errors": errors[:20]}

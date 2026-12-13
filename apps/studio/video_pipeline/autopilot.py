@@ -66,7 +66,9 @@ STEP_LABELS = {
     "book": "book check",
     "story": "blueprint design and story writing",
     "create": "book creation",
+    "trailer": "trailer frame capture",
     "paint": sb.STAGE_LABELS[sb.PAINT_STAGE],
+    "clips": "cover title video clip",
     "plan": sb.STAGE_LABELS["plan"],
     "cut": sb.STAGE_LABELS["cut"],
     "script": sb.STAGE_LABELS["script"],
@@ -177,6 +179,19 @@ def _pages(numbers: list[int]) -> str:
     return ", ".join(str(n) for n in numbers)
 
 
+def _needs_trailer(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.trailer_capture import needs_trailer_capture
+
+    folder = sb.folder_of(paths, book)
+    try:
+        book_data = load_book(book.book_path)
+    except BookError:
+        return None
+    if needs_trailer_capture(folder, book_data):
+        return "trailer keyframes not captured yet"
+    return None
+
+
 def _needs_paint(paths: sb.StudioPaths, book: sb.Book) -> str | None:
     state = pictures_state(paths, book)
     if state["missing"]:
@@ -187,6 +202,19 @@ def _needs_paint(paths: sb.StudioPaths, book: sb.Book) -> str | None:
             "Use Repaint all on the book page (or run python -m video_pipeline.illustrate "
             f"--book {book.slug} --force), then run autopilot again"
         )
+    return None
+
+
+def _needs_clips(paths: sb.StudioPaths, book: sb.Book) -> str | None:
+    from video_pipeline.video_clips import needs_video_clips
+
+    folder = sb.folder_of(paths, book)
+    try:
+        book_data = load_book(book.book_path)
+    except BookError:
+        return None
+    if needs_video_clips(folder, book_data):
+        return "cover title video clip not generated yet"
     return None
 
 
@@ -297,7 +325,9 @@ class Step:
 
 
 STEPS = (
+    Step("trailer", _needs_trailer, stage="trailer"),
     Step("paint", _needs_paint, stage=sb.PAINT_STAGE),
+    Step("clips", _needs_clips, stage="clips"),
     Step("plan", _needs_plan, stage="plan"),
     Step("cut", _needs_cut, stage="cut"),
     Step("script", _needs_script, stage="script"),
@@ -492,7 +522,8 @@ def _run_steps(
         except Blocked as exc:
             return record.fail(step.name, str(exc))
         if why is None:
-            record.step(step.name, "skipped")
+            if step.name not in ("trailer", "clips"):
+                record.step(step.name, "skipped")
             continue
         print(f"== autopilot: {step.name} ==  ({why})", flush=True)
         record.save(stage=step.name, reason=None)

@@ -394,3 +394,63 @@ def test_voice_fx_chain_applies_all_effects_and_changes_synthesis_clip_key():
     narration_id = next(lid for lid, j in j_plain.items() if j.speaker == "storyteller")
     assert j_plain[narration_id].key != j_fx[narration_id].key
     assert j_fx[narration_id].effects == ("warm", "reverb")
+
+
+def test_dramatized_closing_scene_extends_40_percent_without_credits():
+    from video_pipeline.timeline import CLOSING_SCENE_SCALE
+
+    book = _sample_story_book()
+    actors = load_voice_actors(ROOT / "config" / "voice_actors.json")
+    script = build_dramatized_script(book, actors)
+    cfg = load_render_config(ROOT / "config" / "render.json")
+    timings = {
+        f"page-{i:02d}": {
+            "duration": 4.0,
+            "lines": [{"speaker": "storyteller", "text": "Hello.", "start": 0.0, "end": 3.5}],
+        }
+        for i in range(1, 6)
+    }
+    sections = build_sections(script, timings, cfg, cover_open_frames=90, credits_frames=0)
+    assert sections[-1].name == "page-05"
+    regular_frames = sections[-2].frames
+    closing_frames = sections[-1].frames
+    assert closing_frames == round(regular_frames * CLOSING_SCENE_SCALE)
+    assert sections[-1].camera.frames == closing_frames
+
+
+def test_dramatized_closing_scene_adds_ending_music_when_missing():
+    from video_pipeline import render_episode as re_ep
+
+    book = _sample_story_book()
+    actors = load_voice_actors(ROOT / "config" / "voice_actors.json")
+    script = build_dramatized_script(book, actors)
+    cfg = load_render_config(ROOT / "config" / "render.json")
+    timings = {
+        f"page-{i:02d}": {
+            "duration": 3.0,
+            "lines": [{"speaker": "storyteller", "text": "Hello.", "start": 0.0, "end": 2.5}],
+        }
+        for i in range(1, 6)
+    }
+    sections = build_sections(script, timings, cfg, cover_open_frames=90, credits_frames=0)
+    times = section_times(sections, cfg)
+    lib = load_library(DEFAULT_ROOT)
+
+    # No music in script -> closing scene automatically gets credits_theme
+    added = re_ep._dramatized_closing_music_cues(book, script, sections, times, lib, [])
+    assert len(added) == 1
+    assert added[0].sound.name == "credits_theme"
+    assert added[0].start == times[-1][0]
+    assert added[0].end == times[-1][1]
+
+    # Explicit metadata.closing_music override is honored
+    book_override = {**book, "metadata": {**book["metadata"], "closing_music": "piano_calm"}}
+    added_override = re_ep._dramatized_closing_music_cues(
+        book_override, script, sections, times, lib, []
+    )
+    assert len(added_override) == 1
+    assert added_override[0].sound.name == "piano_calm"
+
+    # Existing music already covering closing scene -> no duplicate music track stacked
+    already = re_ep._dramatized_closing_music_cues(book, script, sections, times, lib, added)
+    assert already == []

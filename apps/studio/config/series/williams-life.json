@@ -1,0 +1,131 @@
+{
+  "series_id": "williams-life",
+  "title": "Williams's World",
+  "age_range": "Ages 7-15",
+  "book_style": "dramatized",
+  "made_for_kids": false,
+  "include_credits": false,
+  "intro_seconds": 6.0,
+  "allow_guest_characters": true,
+  "style_prompt_prefix": "Crisp graphic-novel colored-pencil and fine-liner ink illustration for ages 7-15, royal indigo, marigold gold, magenta orchid, chartreuse leaf and alabaster paper palette, expressive relatable everyday characters, rich natural lighting, warm American Maple Street suburban family and real-world details.",
+  "story_rules": [
+    "Williams is a normal, curious, relatable twelve-year-old American boy living on Maple Street in a friendly US suburban neighborhood—NOT always a detective. He goes to seventh grade, hangs out with friends, bickers and laughs with his younger brother Jack and cousin Linda, and lives an everyday life.",
+    "AMERICAN ENGLISH & SETTING: Use natural American English spelling, vocabulary, and everyday US school/family terms (seventh grade, backyard, sneakers, sidewalk, mom, neighborhood, colored, humor) across narration, dialogue, and descriptions.",
+    "Stories can be about anything: real movies or trailers, real history events, real science experiments, a funny school day, playing with friends, a neighborhood mystery, or family life.",
+    "REAL TOPICS = REAL FACTS: When an episode discusses a real movie, historical event, or science topic, talk about the ACTUAL movie, real history, or real science—never invent fake heroes, fake movie villains, or fake facts.",
+    "LIFE CONTINUITY: Every episode connects naturally to Williams's continuing everyday life on Maple Street (referencing his school year, family routines, running jokes, or past episodes).",
+    "NARRATOR OPENING: Always open Page 1 with a brief, warm Narrator line setting the scene before the first character speaks."
+  ],
+  "life_log": [
+    {
+      "episode": 0,
+      "summary": "Williams (12) is in seventh grade on Maple Street, living with Mom, Dad, his cheeky eight-year-old brother Jack, and their ginger tabby cat Whiskers. His sharp-witted twelve-year-old cousin Linda lives nearby and often hangs out after school or on weekends."
+    },
+    {
+      "episode": 1,
+      "summary": "Williams picks Apollo 11 for his seventh-grade history presentation and ends up turning Friday dinner into a lively family debate about Neil Armstrong, Buzz Aldrin, Michael Collins orbiting alone, and the 1202 computer alarm."
+    },
+    {
+      "episode": 2,
+      "summary": "After earning an A+ on his Apollo 11 presentation, Williams owes Linda Saturday pizza and movie trailer night; joined by his school friend Dev, the family tests the real science behind Spider-Man (dragline silk, gecko van der Waals forces, pendulum G-forces, stunt rigs, and spider trichobothria)."
+    }
+  ],
+  "narrator_voice": {
+    "voice": "am_adam",
+    "openai_voice": "sage",
+    "gemini_voice": "Sulafat",
+    "pitch_semitones": 0.0,
+    "speed": 0.92,
+    "sentence_pause": 0.44,
+    "clause_pause": 0.20
+  },
+  "characters": [
+    {
+      "name": "Williams",
+      "age": 12,
+      "behavior": "Curious, energetic 7th-grade boy; talks briskly when excited about a topic or idea.",
+      "look": "A relatable, energetic twelve-year-old boy with messy dark brown hair, round tortoiseshell glasses, a casual mustard-ochre zip hoodie over a striped t-shirt, jeans, and sneakers.",
+      "actor_key": "char_hero_boy",
+      "voice_profile": {
+        "voice": "kid_williams",
+        "openai_voice": "verse",
+        "gemini_voice": "Puck",
+        "pitch_semitones": 0.8,
+        "speed": 0.95,
+        "sentence_pause": 0.40,
+        "clause_pause": 0.19
+      }
+    },
+    {
+      "name": "Linda",
+      "age": 12,
+      "behavior": "Sharp-witted, observant 12-year-old cousin; crisp, clever cadence with dry playful timing.",
+      "look": "Williams's sharp-witted twelve-year-old cousin with dark braids tied in brick-coral ribbons, bright clever eyes, a cream knit cardigan over a casual tee, and a quick playful smile.",
+      "actor_key": "char_hero_girl",
+      "voice_profile": {
+        "voice": "kid_linda",
+        "openai_voice": "coral",
+        "gemini_voice": "Aoede",
+        "pitch_semitones": 0.7,
+        "speed": 0.94,
+        "sentence_pause": 0.42,
+        "clause_pause": 0.20
+      }
+    },
+    {
+      "name": "Jack",
+      "age": 8,
+      "behavior": "Cheeky, bouncy 8-year-old little brother; fast, mischievous, high-energy delivery.",
+      "look": "Williams's cheeky eight-year-old younger brother with tousled brown hair, freckles, a sage-moss hoodie, sneakers, and a mischievous wide grin.",
+      "actor_key": "char_playful",
+      "voice_profile": {
+        "voice": "kid_leo",
+        "openai_voice": "shimmer",
+        "gemini_voice": "Zephyr",
+        "pitch_semitones": 1.2,
+        "speed": 0.97,
+        "sentence_pause": 0.38,
+        "clause_pause": 0.18
+      }
+    },
+    {
+      "name": "Mom",
+      "age": 40,
+      "behavior": "Warm, practical, down-to-earth mother; calm, grounded adult tone with easy humor.",
+      "look": "A warm, practical mother with shoulder-length chestnut hair, a soft teal sweater, and an expressive, down-to-earth warmth.",
+      "actor_key": "char_gentle_adult",
+      "voice_profile": {
+        "voice": "af_kore",
+        "openai_voice": "nova",
+        "gemini_voice": "Kore",
+        "pitch_semitones": 0.0,
+        "speed": 0.92,
+        "sentence_pause": 0.44,
+        "clause_pause": 0.20
+      }
+    },
+    {
+      "name": "Dad",
+      "age": 42,
+      "behavior": "Friendly, funny, relaxed father; deeper warm adult baritone with steady comedic timing.",
+      "look": "A friendly, funny father with short brown hair, rolled-up denim shirt sleeves, and rectangular glasses perched on his nose.",
+      "actor_key": "char_elder",
+      "voice_profile": {
+        "voice": "dad_blend",
+        "openai_voice": "ash",
+        "gemini_voice": "Charon",
+        "pitch_semitones": 0.0,
+        "speed": 0.91,
+        "sentence_pause": 0.46,
+        "clause_pause": 0.22
+      }
+    },
+    {
+      "name": "Whiskers",
+      "age": 4,
+      "behavior": "Plump neighborhood ginger tabby cat; silent comic-relief mascot.",
+      "look": "A plump neighborhood ginger tabby cat with white paws, a notched ear, and bright amber eyes.",
+      "actor_key": null
+    }
+  ]
+}

@@ -826,6 +826,9 @@ def _section_captions(timing: dict, cfg: RenderConfig) -> list[CaptionCard]:
     return cards
 
 
+CLOSING_SCENE_SCALE = 1.4  # +40% breathing room on dramatized closing scenes
+
+
 def _track_frames(timing: dict, cfg: RenderConfig) -> int:
     return _ceil_frames(cfg.lead_in + float(timing["duration"]) + cfg.hold, cfg.fps)
 
@@ -836,12 +839,15 @@ def page_section(
     cfg: RenderConfig,
     picture: str,
     grounding: dict | None = None,
+    *,
+    duration_scale: float = 1.0,
 ) -> Section:
     """One story page's section from its script page and its track's timing alone: the same
     section `build_sections` makes for it (spec 010 FR-15, the page preview). A current camera
     file (`grounding`, spec 025) sets the caption band and, when ok, the Q&A target."""
     name = page_section_name(int(page["page_number"]))
-    frames = _track_frames(timing, cfg)
+    base_frames = _track_frames(timing, cfg)
+    frames = max(1, round(base_frames * duration_scale)) if duration_scale != 1.0 else base_frames
     camera_cfg = page.get("ffmpeg_camera", {})
     motion = camera_cfg.get("narration_motion", "static")
     start, end = narration_camera(motion, cfg)
@@ -983,36 +989,50 @@ def build_sections(
             if cover_open_frames is not None
             else (logo_open_frames if logo_open_frames is not None else round(3.0 * cfg.fps))
         )
-        sections.append(
-            Section(
-                "cover-open",
-                "cover_open",
-                "cover_front",
-                open_f,
-                None,
-                [],
-                Camera("static", open_f, CENTRE, CENTRE),
-            )
-        )
-        for page in sorted(script["pages"], key=lambda p: int(p["page_number"])):
-            name = page_section_name(int(page["page_number"]))
+        if open_f > 0:
             sections.append(
-                page_section(
-                    page, timing(name), cfg, chosen[name], grounding=(groundings or {}).get(name)
+                Section(
+                    "cover-open",
+                    "cover_open",
+                    "cover_front",
+                    open_f,
+                    None,
+                    [],
+                    Camera("static", open_f, CENTRE, CENTRE),
                 )
             )
-        cred_f = credits_frames if credits_frames is not None else round(14.0 * cfg.fps)
-        sections.append(
-            Section(
-                "credits",
-                "credits",
-                "credits",
-                cred_f,
-                None,
-                [],
-                Camera("static", cred_f, CENTRE, CENTRE),
-            )
+        cred_f = (
+            credits_frames
+            if credits_frames is not None
+            else round(14.0 * CLOSING_SCENE_SCALE * cfg.fps)
         )
+        sorted_pages = sorted(script["pages"], key=lambda p: int(p["page_number"]))
+        last_idx = len(sorted_pages) - 1
+        for idx, page in enumerate(sorted_pages):
+            name = page_section_name(int(page["page_number"]))
+            page_scale = CLOSING_SCENE_SCALE if (cred_f <= 0 and idx == last_idx) else 1.0
+            sections.append(
+                page_section(
+                    page,
+                    timing(name),
+                    cfg,
+                    chosen[name],
+                    grounding=(groundings or {}).get(name),
+                    duration_scale=page_scale,
+                )
+            )
+        if cred_f > 0:
+            sections.append(
+                Section(
+                    "credits",
+                    "credits",
+                    "credits",
+                    cred_f,
+                    None,
+                    [],
+                    Camera("static", cred_f, CENTRE, CENTRE),
+                )
+            )
         return sections
 
     frames = frames_for("intro")
